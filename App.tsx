@@ -75,6 +75,8 @@ function AppContent() {
           <SsfAirQualityScreen
             sensors={sensors}
             kriging={kriging}
+            purpleAir={purpleAir}
+            clarity={clarity}
             loading={loading}
             error={error}
             timelineTimesAsc={timelineTimesAsc}

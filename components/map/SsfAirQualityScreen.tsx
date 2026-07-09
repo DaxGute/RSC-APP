@@ -34,7 +34,12 @@ import {
 import { pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
 import { useAirQualityReminder } from '../../hooks/useAirQualityReminder';
 import { regionFromSensorData } from '../../lib/map/mapRegionFromData';
-import type { SensorPoint } from '../../lib/map/sensorTypes';
+import {
+  buildDaySensorCatalog,
+  buildMapSensorsFromCatalog,
+  type DaySensorCatalogEntry,
+} from '../../lib/map/daySensorCatalog';
+import type { MapSensorMarker, SensorPoint } from '../../lib/map/sensorTypes';
 import { AlertLocationSelectionBanner } from './panel/AlertLocationSelectionBanner';
 import { AqiPanel } from './panel/AqiPanel';
 import { MapScaleActions, SsfMap, type SsfMapHandle } from './SsfMap';
@@ -207,6 +212,8 @@ function buildAverageAqiTimeseriesFromFeeds(
 export type SsfAirQualityScreenProps = {
   sensors: SensorPoint[];
   kriging: CurrentKrigingRow[];
+  purpleAir: PurpleAirRow[];
+  clarity: ClarityRow[];
   loading: boolean;
   error: FetchError | null;
   timelineTimesAsc: string[];
@@ -225,6 +232,8 @@ export type SsfAirQualityScreenProps = {
 export function SsfAirQualityScreen({
   sensors,
   kriging,
+  purpleAir,
+  clarity,
   loading,
   error,
   timelineTimesAsc,
@@ -252,6 +261,7 @@ export function SsfAirQualityScreen({
     screenPointY: number | null;
     sensorIndex?: number | string;
     sensorSource?: string;
+    staleSensorReading?: { time: string; pm25: number } | null;
   } | null>(null);
   const [timeFilterMenuOpen, setTimeFilterMenuOpen] = useState(false);
   const [timeFilterMode, setTimeFilterMode] = useState<'Day' | 'Month'>('Day');
@@ -265,6 +275,8 @@ export function SsfAirQualityScreen({
   const [pastDayAverageAqiTimeseries, setPastDayAverageAqiTimeseries] = useState<Array<{ time: string; avgAqi: number }>>(
     [],
   );
+  const [pastDayPurpleAir, setPastDayPurpleAir] = useState<PurpleAirRow[]>([]);
+  const [pastDayClarity, setPastDayClarity] = useState<ClarityRow[]>([]);
   // Tracks a scrub landing on a chart bucket with no underlying readings (its
   // `selectableTime` is null). We keep the marker visible at that position and
   // render a blank map + overlay without touching the live timeline state.
@@ -357,6 +369,8 @@ export function SsfAirQualityScreen({
     setSelectedDayLabel('Today');
     dayLoadGenRef.current += 1;
     setPastDayAverageAqiTimeseries([]);
+    setPastDayPurpleAir([]);
+    setPastDayClarity([]);
     setDayPastRowsLoading(false);
     if (timelineTimesAsc.length > 0) {
       const latestTimelineIso = [...timelineTimesAsc]
@@ -380,6 +394,42 @@ export function SsfAirQualityScreen({
     isSelectingAlertLocationRef.current = isSelectingAlertLocation;
   }, [isSelectingAlertLocation]);
 
+  const isDayHourlyMode = timeFilterMode === 'Day';
+
+  const daySensorCatalog = useMemo((): DaySensorCatalogEntry[] => {
+    if (!isDayHourlyMode) return [];
+    if (selectedDayLabel === 'Today') {
+      return buildDaySensorCatalog(purpleAir, clarity);
+    }
+    const offset = dayOffsetFromRelativeLabel(selectedDayLabel);
+    if (offset == null) return [];
+    const { dayKey } = localDayBoundsForOffset(offset);
+    return buildDaySensorCatalog(pastDayPurpleAir, pastDayClarity, dayKey);
+  }, [clarity, isDayHourlyMode, pastDayClarity, pastDayPurpleAir, purpleAir, selectedDayLabel]);
+
+  const activeSensorsAtScrubTime = useMemo(
+    () => (pendingNoDataBucketTime != null ? [] : sensors),
+    [pendingNoDataBucketTime, sensors],
+  );
+
+  const mapDisplaySensors = useMemo((): MapSensorMarker[] => {
+    if (!isDayHourlyMode || daySensorCatalog.length === 0) {
+      return sensors.map((s) => ({ ...s, hasReadingAtTime: true }));
+    }
+    return buildMapSensorsFromCatalog(daySensorCatalog, activeSensorsAtScrubTime);
+  }, [activeSensorsAtScrubTime, daySensorCatalog, isDayHourlyMode, sensors]);
+
+  const findCatalogEntry = useCallback(
+    (sensorIndex: number | string, sensorSource?: string) =>
+      daySensorCatalog.find(
+        (entry) =>
+          entry.sensorIndex === sensorIndex &&
+          (sensorSource == null || entry.source === sensorSource),
+      ) ??
+      daySensorCatalog.find((entry) => entry.sensorIndex === sensorIndex),
+    [daySensorCatalog],
+  );
+
   /** Updates selected pin + sensor metadata; closes time filter menu if open. */
   const applyMapSelection = useCallback(
     (
@@ -398,14 +448,17 @@ export function SsfAirQualityScreen({
       }
       const isSensorTap = detail.sensorIndex != null;
       const matchedSensor = isSensorTap
-        ? sensors.find(
+        ? activeSensorsAtScrubTime.find(
             (s) =>
               s.sensorIndex === detail.sensorIndex &&
               (detail.sensorSource == null || s.source === detail.sensorSource),
-          ) ?? sensors.find((s) => s.sensorIndex === detail.sensorIndex)
+          ) ?? activeSensorsAtScrubTime.find((s) => s.sensorIndex === detail.sensorIndex)
+        : undefined;
+      const catalogEntry = isSensorTap
+        ? findCatalogEntry(detail.sensorIndex!, detail.sensorSource)
         : undefined;
       const sensorName = isSensorTap
-        ? detail.sensorName ?? matchedSensor?.name ?? null
+        ? detail.sensorName ?? matchedSensor?.name ?? catalogEntry?.name ?? null
         : null;
       setSelected({
         lat,
@@ -415,13 +468,15 @@ export function SsfAirQualityScreen({
         screenPointY: detail.screenPointY ?? null,
         ...(isSensorTap
           ? {
-              sensorIndex: matchedSensor?.sensorIndex ?? detail.sensorIndex,
-              sensorSource: matchedSensor?.source ?? detail.sensorSource,
+              sensorIndex: matchedSensor?.sensorIndex ?? catalogEntry?.sensorIndex ?? detail.sensorIndex,
+              sensorSource: matchedSensor?.source ?? catalogEntry?.source ?? detail.sensorSource,
+              staleSensorReading:
+                matchedSensor == null && catalogEntry != null ? catalogEntry.lastReading : null,
             }
           : {}),
       });
     },
-    [sensors],
+    [activeSensorsAtScrubTime, findCatalogEntry],
   );
 
   /** Map tap entry: respects panel touch lock and alert-location pick mode. */
@@ -972,9 +1027,15 @@ export function SsfAirQualityScreen({
     return chartData.selectedPosition;
   }, [chartData.points, chartData.selectedPosition, pendingNoDataBucketTime]);
 
-  // Blank map when user scrubbed a no-data bucket OR historical snapshot has zero sensors.
-  const showInsufficientOverlay = pendingNoDataBucketTime != null || (!viewingLive && insufficientData);
-  const mapSensors = showInsufficientOverlay ? [] : sensors;
+  // Blank map when user scrubbed a no-data bucket (month) OR historical snapshot has zero sensors.
+  const showInsufficientOverlay =
+    pendingNoDataBucketTime != null ||
+    (!isDayHourlyMode && !viewingLive && insufficientData);
+  const mapSensors = isDayHourlyMode
+    ? mapDisplaySensors
+    : showInsufficientOverlay
+      ? []
+      : sensors;
   const mapKriging = showInsufficientOverlay ? [] : kriging;
 
   /** Model requires live Today + kriging; parent opens ModelProjectionMap when gates pass. */
@@ -1008,8 +1069,8 @@ export function SsfAirQualityScreen({
   // Drop any open sensor callout when entering an empty-map state, since the
   // pin it referenced is no longer on screen.
   useEffect(() => {
-    if (showInsufficientOverlay && selected != null) setSelected(null);
-  }, [selected, showInsufficientOverlay]);
+    if (showInsufficientOverlay && mapSensors.length === 0 && selected != null) setSelected(null);
+  }, [mapSensors.length, selected, showInsufficientOverlay]);
 
   const lastAppliedSwitchKeyRef = useRef<string | null>(null);
   const lastFilterSwitchKeyRef = useRef<string | null>(null);
@@ -1141,6 +1202,7 @@ export function SsfAirQualityScreen({
                           }
                         : null
                     }
+                    staleSensorReading={selected.staleSensorReading ?? null}
                     loading={loading}
                     error={error}
                     sensors={sensors}
@@ -1355,6 +1417,8 @@ export function SsfAirQualityScreen({
                                 if (picked === 'Today') {
                                   dayLoadGenRef.current += 1;
                                   setPastDayAverageAqiTimeseries([]);
+                                  setPastDayPurpleAir([]);
+                                  setPastDayClarity([]);
                                   setDayPastRowsLoading(false);
                                   if (timelineTimesAsc.length > 0) {
                                     const latestTimelineIso = [...timelineTimesAsc]
@@ -1380,8 +1444,12 @@ export function SsfAirQualityScreen({
                                   if (gen !== dayLoadGenRef.current) return;
                                   if (res.error) {
                                     setPastDayAverageAqiTimeseries([]);
+                                    setPastDayPurpleAir([]);
+                                    setPastDayClarity([]);
                                     return;
                                   }
+                                  setPastDayPurpleAir(res.purpleAir ?? []);
+                                  setPastDayClarity(res.clarity ?? []);
                                   const seriesAll = buildAverageAqiTimeseriesFromFeeds(res.purpleAir, res.clarity);
                                   const series = seriesAll.filter((p) => dateKeyLocal(new Date(p.time)) === dayKey);
                                   const timesAsc = series

@@ -28,6 +28,7 @@ import {
   SENSOR_FEATURE_HIT_KM,
   SENSOR_MAP_HIT_KM,
   sensorDetailFromPoint,
+  type MapSensorMarker,
   type SensorPoint,
 } from '../../lib/map/sensorTypes';
 import { KrigingHeatmapLayer } from './KrigingHeatmapLayer';
@@ -43,7 +44,7 @@ export type MapSelectDetail = {
 
 /** Map tab surface props; parent owns selection state and callout content. */
 export type SsfMapProps = {
-  sensors: SensorPoint[];
+  sensors: Array<SensorPoint | MapSensorMarker>;
   kriging: CurrentKrigingRow[];
   mapRegion: MapRegion;
   selected: { latitude: number; longitude: number } | null;
@@ -84,6 +85,8 @@ const MAX_ZOOM_LEVEL = DEFAULT_ZOOM_LEVEL * MAX_ZOOM_FACTOR;
 const ZOOM_STEP = 1;
 /** Ignore MapView onPress right after ShapeSource sensor press (both fire in sequence). */
 const SENSOR_TAP_MAP_GUARD_MS = 250;
+/** Inactive day-mode sensors: muted grey fill behind the white stroke ring. */
+const INACTIVE_SENSOR_FILL = 'rgba(148, 163, 184, 0.45)';
 const CALLOUT_CARD_WIDTH = 300;
 const CALLOUT_ARROW_HALF_WIDTH = 8;
 /** Arrow may slide along the panel edge but stays at least this far from the panel sides. */
@@ -146,25 +149,37 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
   const sensorGeoJson = useMemo(() => {
     const shape: FeatureCollection<
       Point,
-      { sensor_index: number | string; source: string; name: string | null; pm25: number; aqi: number; color: string }
+      {
+        sensor_index: number | string;
+        source: string;
+        name: string | null;
+        pm25: number;
+        aqi: number;
+        color: string;
+        hasReadingAtTime: boolean;
+      }
     > = {
       type: 'FeatureCollection',
-      features: mapSensors.map((s) => ({
-        type: 'Feature' as const,
-        id: `s-${s.source}-${s.sensorIndex}`,
-        geometry: {
-          type: 'Point' as const,
-          coordinates: [s.longitude, s.latitude],
-        },
-        properties: {
-          sensor_index: s.sensorIndex,
-          source: s.source,
-          name: s.name ?? null,
-          pm25: s.pm25,
-          aqi: pm25ToAqi(s.pm25) ?? 0,
-          color: pm25BreakpointCategory(s.pm25).bg,
-        },
-      })),
+      features: mapSensors.map((s) => {
+        const hasReadingAtTime = 'hasReadingAtTime' in s ? s.hasReadingAtTime : true;
+        return {
+          type: 'Feature' as const,
+          id: `s-${s.source}-${s.sensorIndex}`,
+          geometry: {
+            type: 'Point' as const,
+            coordinates: [s.longitude, s.latitude],
+          },
+          properties: {
+            sensor_index: s.sensorIndex,
+            source: s.source,
+            name: s.name ?? null,
+            pm25: s.pm25,
+            aqi: pm25ToAqi(s.pm25) ?? 0,
+            color: hasReadingAtTime ? pm25BreakpointCategory(s.pm25).bg : INACTIVE_SENSOR_FILL,
+            hasReadingAtTime,
+          },
+        };
+      }),
     };
     return shape;
   }, [mapSensors]);

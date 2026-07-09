@@ -55,6 +55,21 @@ export const AQI_HEALTH_PAPER_URL =
 /** BMJ two-day PM2.5 and respiratory ED visit risk (`erVisitRateFromPm25`). */
 export const BMJ_PM25_HOSPITAL_ER_URL = 'https://www.bmj.com/content/384/bmj-2023-076322';
 
+/** Privacy policy linked from the Education tab footer. */
+export const EDUCATION_PRIVACY_POLICY_URL =
+  'https://github.com/DaxGute/RSC-APP/blob/main/PRIVACY.md';
+
+/** Feedback email opened from the Education tab footer. */
+export const EDUCATION_FEEDBACK_EMAIL = 'daxton@stanford.edu';
+
+export function buildEducationFeedbackMailto(): string {
+  const subject = encodeURIComponent('Rise South City Feedback');
+  const body = encodeURIComponent(
+    'Hi,\n\nI have feedback about the Rise South City app:\n\n[Your feedback here]\n\n'
+  );
+  return `mailto:${EDUCATION_FEEDBACK_EMAIL}?subject=${subject}&body=${body}`;
+}
+
 /** Outdoor mask PM2.5 reduction pooled estimate source. */
 export const OUTDOOR_MASK_PAPER_URL =
   'https://www.sciencedirect.com/science/article/abs/pii/S1309104223001940';
@@ -197,6 +212,13 @@ export type EducationCopy = {
   videoTapHint: string;
   videoPlayingHint: string;
   videos: EducationVideoItem[];
+  footerPrivacyLabel: string;
+  footerFeedbackLabel: string;
+  footerCopyright: string;
+  footerFeedbackFallbackTitle: string;
+  footerFeedbackFallbackMessage: string;
+  footerFeedbackCopyButton: string;
+  footerFeedbackOkButton: string;
 };
 
 /** English and Spanish Education tab content; consumed via `useLanguage().t.education`. */
@@ -330,6 +352,14 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
       { videoId: 'G4q7uainSxk', title: 'DIY Home Air Filter' },
       { videoId: 'uWorSY9C7ZQ', title: 'Home Door Sweeper' },
     ],
+    footerPrivacyLabel: 'Privacy',
+    footerFeedbackLabel: 'Feedback',
+    footerCopyright: 'Rise South City 2026 ©',
+    footerFeedbackFallbackTitle: 'Send feedback',
+    footerFeedbackFallbackMessage:
+      'Unable to open email on this device. Send feedback to {email}.',
+    footerFeedbackCopyButton: 'Share email',
+    footerFeedbackOkButton: 'OK',
   },
   es: {
     pageTitle: 'Educación',
@@ -469,6 +499,14 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
       { videoId: '6VwHEfYrEqU', title: 'Filtro de Aire Casero' },
       { videoId: 'EDu464pi1h8', title: 'Burlete Para Puertas' },
     ],
+    footerPrivacyLabel: 'Privacidad',
+    footerFeedbackLabel: 'Comentarios',
+    footerCopyright: 'Rise South City 2026 ©',
+    footerFeedbackFallbackTitle: 'Enviar comentarios',
+    footerFeedbackFallbackMessage:
+      'No se pudo abrir el correo en este dispositivo. Envía tus comentarios a {email}.',
+    footerFeedbackCopyButton: 'Compartir correo',
+    footerFeedbackOkButton: 'OK',
   },
 };
 

@@ -63,6 +63,8 @@ export type MapScreenContent = {
   panelAirQuality: string;
   panelClickMap: string;
   panelSensorReading: string;
+  panelLastSensorReading: string;
+  panelStaleSensorNote: (timeLabel: string) => string;
   panelAirQualityEstimate: string;
   panelObservedAqi: string;
   panelObservedPm25: string;
@@ -121,6 +123,9 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     panelAirQuality: 'Air quality',
     panelClickMap: 'Click a point on the map',
     panelSensorReading: 'Sensor Reading',
+    panelLastSensorReading: 'Last Sensor Reading',
+    panelStaleSensorNote: (timeLabel) =>
+      `No reading at this time. Showing last reading from ${timeLabel}. This sensor is not included in the map estimate.`,
     panelAirQualityEstimate: 'Air Quality Estimate',
     panelObservedAqi: 'Observed AQI',
     panelObservedPm25: 'Observed PM2.5',
@@ -184,6 +189,9 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     panelAirQuality: 'Calidad del aire',
     panelClickMap: 'Toca un punto en el mapa',
     panelSensorReading: 'Lectura del sensor',
+    panelLastSensorReading: 'Última lectura del sensor',
+    panelStaleSensorNote: (timeLabel) =>
+      `Sin lectura en este momento. Se muestra la última lectura de ${timeLabel}. Este sensor no se incluye en la estimación del mapa.`,
     panelAirQualityEstimate: 'Estimación de calidad del aire',
     panelObservedAqi: 'ICA observado',
     panelObservedPm25: 'PM2.5 observado',

@@ -7,9 +7,12 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
+  Alert,
   Image,
+  Linking,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -20,10 +23,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useAppLanguage } from '../../contexts/LanguageProvider';
 import {
+  buildEducationFeedbackMailto,
   buildYouTubeEmbedHtml,
   educationCopy,
   educationHubCardStyle,
   educationTheme,
+  EDUCATION_FEEDBACK_EMAIL,
+  EDUCATION_PRIVACY_POLICY_URL,
   youtubeThumbnailUri,
   YOUTUBE_EMBED_ORIGIN,
   type EducationAqiLevel,
@@ -323,6 +329,50 @@ export function EducationHubScreen() {
     setActiveVideoId((current) => (current === videoId ? null : videoId));
   }, []);
 
+  const onPrivacyPress = useCallback(() => {
+    void Linking.openURL(EDUCATION_PRIVACY_POLICY_URL).catch(() => {
+      /* ignore */
+    });
+  }, []);
+
+  const onFeedbackPress = useCallback(() => {
+    const mailto = buildEducationFeedbackMailto();
+
+    const showFeedbackFallback = () => {
+      Alert.alert(
+        copy.footerFeedbackFallbackTitle,
+        copy.footerFeedbackFallbackMessage.replace('{email}', EDUCATION_FEEDBACK_EMAIL),
+        [
+          {
+            text: copy.footerFeedbackCopyButton,
+            onPress: () => {
+              void Share.share({
+                message: EDUCATION_FEEDBACK_EMAIL,
+                title: copy.footerFeedbackFallbackTitle,
+              }).catch(() => {
+                /* ignore */
+              });
+            },
+          },
+          { text: copy.footerFeedbackOkButton, style: 'cancel' },
+        ],
+      );
+    };
+
+    void (async () => {
+      try {
+        const canOpen = await Linking.canOpenURL(mailto);
+        if (!canOpen) {
+          showFeedbackFallback();
+          return;
+        }
+        await Linking.openURL(mailto);
+      } catch {
+        showFeedbackFallback();
+      }
+    })();
+  }, [copy]);
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
@@ -394,6 +444,29 @@ export function EducationHubScreen() {
             />
           ))}
         </EducationSection>
+
+        <View style={styles.pageFooter}>
+          <View style={styles.pageFooterLinks}>
+            <Pressable
+              onPress={onPrivacyPress}
+              accessibilityRole="link"
+              accessibilityLabel={copy.footerPrivacyLabel}
+              hitSlop={6}
+            >
+              <Text style={styles.pageFooterLink}>{copy.footerPrivacyLabel}</Text>
+            </Pressable>
+            <Text style={styles.pageFooterSeparator}>·</Text>
+            <Pressable
+              onPress={onFeedbackPress}
+              accessibilityRole="link"
+              accessibilityLabel={copy.footerFeedbackLabel}
+              hitSlop={6}
+            >
+              <Text style={styles.pageFooterLink}>{copy.footerFeedbackLabel}</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.pageFooterCopyright}>{copy.footerCopyright}</Text>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -665,5 +738,34 @@ const styles = StyleSheet.create({
   videoPlayer: {
     flex: 1,
     backgroundColor: '#000000',
+  },
+  pageFooter: {
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingBottom: 4,
+    gap: 4,
+  },
+  pageFooterLinks: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  pageFooterLink: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: educationTheme.subduedCaptionColor,
+    textDecorationLine: 'underline',
+  },
+  pageFooterSeparator: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: educationTheme.subduedCaptionColor,
+  },
+  pageFooterCopyright: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    color: educationTheme.subduedCaptionColor,
+    textAlign: 'center',
   },
 });

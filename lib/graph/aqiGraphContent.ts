@@ -70,7 +70,7 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
   en: {
     title: 'AQI trends',
     pageSubtitle:
-      'Rolling averages, daily calendar colors, and monthly PM2.5 from South San Francisco sensors.',
+      'Rolling averages, daily calendar colors, and monthly PM2.5 from SSF + San Bruno sensors.',
     rollingSectionLabel: 'Section 1',
     rollingSectionTitle: 'Rolling 7-day average',
     rollingSectionSub:
@@ -105,7 +105,7 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
   es: {
     title: 'Tendencias del AQI',
     pageSubtitle:
-      'Promedios móviles, colores del calendario diario y PM2.5 mensual de los sensores de South San Francisco.',
+      'Promedios móviles, colores del calendario diario y PM2.5 mensual de los sensores de SSF + San Bruno.',
     rollingSectionLabel: 'Sección 1',
     rollingSectionTitle: 'Promedio móvil de 7 días',
     rollingSectionSub:

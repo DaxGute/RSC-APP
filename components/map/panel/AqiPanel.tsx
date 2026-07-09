@@ -76,7 +76,7 @@ export function computeSsfSelection(
 
 /** Sheet-mode title derived from panel state (placeholder, OOB, loading, sensor vs estimate). */
 function sheetPanelTitle(
-  panel: { kind: string; isSensorReading?: boolean },
+  panel: { kind: string; isSensorReading?: boolean; isStaleSensorReading?: boolean },
   content: MapScreenContent,
 ): string {
   switch (panel.kind) {
@@ -87,6 +87,7 @@ function sheetPanelTitle(
     case 'placeholder':
       return content.panelClickMap;
     case 'ok':
+      if (panel.isStaleSensorReading) return content.panelLastSensorReading;
       return panel.isSensorReading ? content.panelSensorReading : content.panelAirQualityEstimate;
     default:
       return content.panelAirQualityEstimate;
@@ -145,6 +146,8 @@ export type AqiPanelProps = {
   selected: { lat: number; lon: number } | null;
   selectedLabel?: string | null;
   selectedSensor?: { sensorIndex: number | string; source?: string } | null;
+  /** When a day-mode sensor has no reading at the scrubbed time, show its latest reading in-window. */
+  staleSensorReading?: { time: string; pm25: number } | null;
   loading: boolean;
   error: FetchError | null;
   sensors: SensorPoint[];
@@ -185,6 +188,7 @@ export function AqiPanel({
   selected,
   selectedLabel = null,
   selectedSensor = null,
+  staleSensorReading = null,
   loading,
   error,
   sensors,
@@ -266,10 +270,14 @@ export function AqiPanel({
             (selectedSensor!.source == null || s.source === selectedSensor!.source),
         ) ?? sensors.find((s) => s.sensorIndex === selectedSensor!.sensorIndex)
       : null;
+    const isStaleSensorReading =
+      isSensorReading && exactSelectedSensor == null && staleSensorReading != null;
     const predPm25 =
-      isSensorReading && exactSelectedSensor != null
+      exactSelectedSensor != null
         ? exactSelectedSensor.pm25
-        : base.predPm25;
+        : isStaleSensorReading
+          ? staleSensorReading!.pm25
+          : base.predPm25;
     const predPm25Category = pm25BreakpointCategory(predPm25);
     const predAqi = pm25ToAqi(predPm25);
     const aqiCat = aqiCategory(predAqi);
@@ -283,9 +291,11 @@ export function AqiPanel({
       predAqi,
       aqiCat,
       isSensorReading,
+      isStaleSensorReading,
+      staleReadingTime: isStaleSensorReading ? staleSensorReading!.time : null,
       closest: isSensorReading ? null : base.closest,
     };
-  }, [content, selected, loading, error, sensors, kriging, mapRegion, selectedSensor]);
+  }, [content, selected, loading, error, sensors, kriging, mapRegion, selectedSensor, staleSensorReading]);
 
   const showReminderButton = Boolean(onReminderPickThreshold && panel.kind === 'ok');
 
@@ -369,6 +379,7 @@ export function AqiPanel({
                 cardValueSize={cardValueSize}
                 content={content}
                 language={language}
+                localeTag={content.localeTag}
               />
             </View>
           </>
@@ -695,6 +706,8 @@ type PanelState =
       predAqi: number | null;
       aqiCat: AqiCategory;
       isSensorReading: boolean;
+      isStaleSensorReading?: boolean;
+      staleReadingTime?: string | null;
       closest: { lat: number; lon: number; pm25: number; distKm: number } | null;
     };
 
@@ -709,6 +722,7 @@ function CompactPanelBody({
   cardValueSize,
   content,
   language,
+  localeTag,
 }: {
   panel: PanelState;
   selectedLabel?: string | null;
@@ -719,6 +733,7 @@ function CompactPanelBody({
   cardValueSize: number;
   content: MapScreenContent;
   language: AppLanguage;
+  localeTag: string;
 }) {
   if (panel.kind === 'oob') {
     return (
@@ -792,6 +807,19 @@ function CompactPanelBody({
           </MetricFade>
         </View>
       </LinearGradient>
+
+      {okPanel && panel.isStaleSensorReading && panel.staleReadingTime ? (
+        <Text style={styles.compactStaleNote}>
+          {content.panelStaleSensorNote(
+            new Date(panel.staleReadingTime).toLocaleString(localeTag, {
+              month: 'short',
+              day: 'numeric',
+              hour: 'numeric',
+              minute: '2-digit',
+            }),
+          )}
+        </Text>
+      ) : null}
 
       {ph || (okPanel && !panel.isSensorReading) ? (
         <MetricFade
@@ -1232,6 +1260,13 @@ const styles = StyleSheet.create({
   },
   compactMsgBox: { alignItems: 'center', paddingVertical: 4 },
   compactMsgBody: { fontSize: 12, color: '#475569', textAlign: 'center', lineHeight: 16 },
+  compactStaleNote: {
+    marginTop: 6,
+    fontSize: 11,
+    lineHeight: 15,
+    color: '#64748b',
+    textAlign: 'center',
+  },
   compactCoordsMono: {
     marginTop: 4,
     fontSize: 10,

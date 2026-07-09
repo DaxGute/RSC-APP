@@ -22,6 +22,11 @@ export type SensorPoint = {
   time: string;
 };
 
+/** Map marker: active sensors are filled; inactive sensors render as empty white circles. */
+export type MapSensorMarker = SensorPoint & {
+  hasReadingAtTime: boolean;
+};
+
 /** Max distance (km) to treat a map tap as hitting a visible sensor dot. */
 export const SENSOR_MAP_HIT_KM = 0.15;
 
