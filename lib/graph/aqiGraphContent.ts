@@ -4,6 +4,7 @@
  */
 
 import type { AppLanguage } from '../../contexts/appLanguage';
+import type { IndustryImpactBarId } from './ssfTrendsData';
 
 /** Localized labels for the six EPA AQI category bands (index 0–5). */
 export type AqiGraphCategoryLabels = readonly string[];
@@ -33,6 +34,20 @@ export type AqiGraphCopy = {
   noDailyPm25: string;
   previousYear: string;
   monthLabels: readonly string[];
+  ssfTrendsSectionLabel: string;
+  ssfTrendsSectionTitle: string;
+  ssfTrendsSectionSub: string;
+  pm25TrendSectionLabel: string;
+  pm25TrendSectionTitle: string;
+  pm25TrendSectionSub: string;
+  pm25TrendLegend: string;
+  /** Short Y-axis labels for EPA AQI categories (index-aligned with AQI_CATEGORY_BANDS). */
+  aqiCategoryAxisLabels: AqiGraphCategoryLabels;
+  industrySectionLabel: string;
+  industrySectionTitle: string;
+  industrySectionSub: string;
+  industryBarLabels: Record<IndustryImpactBarId, string>;
+  industryLegend: string;
 };
 
 const MONTH_LABELS_EN = [
@@ -101,6 +116,28 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     noDailyPm25: 'No daily PM2.5 averages yet.',
     previousYear: 'Previous Year',
     monthLabels: MONTH_LABELS_EN,
+    ssfTrendsSectionLabel: 'SF Trends',
+    ssfTrendsSectionTitle: 'SF Trends',
+    ssfTrendsSectionSub:
+      'Big picture AQI in San Francisco. Research produced by Stanford\'s Canon Pham.',
+    pm25TrendSectionLabel: 'Section 4',
+    pm25TrendSectionTitle: 'AQI over time (2016–2025)',
+    pm25TrendSectionSub:
+      'Monthly average AQI from EPA monitor readings. Spikes align with major wildfire smoke events affecting the Bay Area.',
+    pm25TrendLegend: 'Monthly avg AQI — EPA',
+    aqiCategoryAxisLabels: ['Good', 'Moderate', 'USG', 'Unhealthy', 'Very Unh.', 'Hazardous'],
+    industrySectionLabel: 'Section 5',
+    industrySectionTitle: 'Impact of industry activity on local air quality',
+    industrySectionSub:
+      'Each bar shows the predicted change in average AQI for a one-unit increase in workforce size. Growth in these industries is associated with slight AQI increases. Data from DATA USA specific to San Francisco and San Bruno (taken from 2013–2024).',
+    industryBarLabels: {
+      wasteManagement: 'Waste Mgmt',
+      construction: 'Construction',
+      healthcare: 'Healthcare',
+      manufacturing: 'Manufacturing',
+      transportation: 'Transport',
+    },
+    industryLegend: 'Impact on average AQI',
   },
   es: {
     title: 'Tendencias del AQI',
@@ -136,5 +173,27 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     noDailyPm25: 'Aún no hay promedios diarios de PM2.5.',
     previousYear: 'Año anterior',
     monthLabels: MONTH_LABELS_ES,
+    ssfTrendsSectionLabel: 'Tendencias de SF',
+    ssfTrendsSectionTitle: 'Tendencias de SF',
+    ssfTrendsSectionSub:
+      'Panorama general del AQI en San Francisco. Investigación realizada por Canon Pham de Stanford.',
+    pm25TrendSectionLabel: 'Sección 4',
+    pm25TrendSectionTitle: 'AQI a lo largo del tiempo (2016–2025)',
+    pm25TrendSectionSub:
+      'Promedio mensual de AQI a partir de lecturas EPA. Los picos coinciden con eventos importantes de humo de incendios que afectan el Área de la Bahía.',
+    pm25TrendLegend: 'AQI promedio mensual — EPA',
+    aqiCategoryAxisLabels: ['Bueno', 'Moderado', 'Sensibles', 'Insalubre', 'Muy Ins.', 'Peligroso'],
+    industrySectionLabel: 'Sección 5',
+    industrySectionTitle: 'Impacto de la actividad industrial en la calidad del aire local',
+    industrySectionSub:
+      'Cada barra muestra el cambio previsto del AQI promedio por un aumento de una unidad en el tamaño de la fuerza laboral. El crecimiento en estas industrias se asocia con ligeros aumentos del AQI. Datos de DATA USA específicos de San Francisco y San Bruno (tomados de 2013–2024).',
+    industryBarLabels: {
+      wasteManagement: 'Residuos',
+      construction: 'Construcción',
+      healthcare: 'Salud',
+      manufacturing: 'Manufactura',
+      transportation: 'Transporte',
+    },
+    industryLegend: 'Impacto en el AQI promedio',
   },
 };
