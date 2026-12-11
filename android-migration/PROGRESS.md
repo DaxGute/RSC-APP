@@ -48,6 +48,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - `sdkmanager` semicolon ids were split by the new `android` CLI. Packages were installed as `platforms/android-36` and similar slash ids.
 - Ninja failed on a Gradle cache path longer than 260 characters. `GRADLE_USER_HOME=C:\g` fixed it.
 - `git push` does not complete. With prompts disabled it asks for a GitHub username. With the credential manager enabled it waits and never opens a connection to GitHub. Local commits are intact.
+- Forecast wind arrows paint, then stay still. Feature updates, a new source id, and a style-expression band were each installed and compared. None of them changed the arrow pixels, so those experiments were removed and the previous APK was restored.
 
 ## External blockers
 
