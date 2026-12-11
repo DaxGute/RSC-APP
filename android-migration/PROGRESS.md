@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. The wind arrows draw, and a two-second frame comparison shows they do not pulse. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and that arrow pulse.
+Push is blocked on GitHub authentication. Wind arrows draw and stay still. An Android MarkerView band was installed, its two frames were byte-identical, and that change was removed. The release APK is the restored build below. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the arrow pulse.
 
 ## Baseline
 
@@ -50,6 +50,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Ninja failed on a Gradle cache path longer than 260 characters. `GRADLE_USER_HOME=C:\g` fixed it.
 - `git push` does not complete. With prompts disabled it asks for a GitHub username. With the credential manager enabled it waits and never opens a connection to GitHub. Local commits are intact.
 - Forecast wind arrows paint, then stay still. Feature updates, a new source id, and a style-expression band were each installed and compared. None of them changed the arrow pixels, so those experiments were removed and the previous APK was restored.
+- An Android-only `MarkerView` band (wave above 0.55, at most 36 arrows) was built and installed. Frames two seconds apart, `evidence/69-pulse-a.png` and `evidence/70-pulse-b.png`, were byte-identical (`4B7A67D3C1790933BC210533C15D5C6A4C32A292AAECA5BAD087184952452F3A`). The source change was reverted and the installed APK was restored to `55563A9902C199ACDC01476782D5EA419EDC2E6BAAC22EB4E2C9AE2275A9622B`.
 
 ## External blockers
 
