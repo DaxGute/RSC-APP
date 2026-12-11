@@ -59,4 +59,4 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 ## Next recommended action
 
-Sign in to GitHub in GitHub Desktop or Git Credential Manager, then from this repo run `git push -u origin android-port`. The local branch tip to push includes `2304f22` and has not been pushed.
+Sign in to GitHub in GitHub Desktop or Git Credential Manager, then from this repo run `git push -u origin android-port`. The local `android-port` branch has not been pushed.
