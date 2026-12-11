@@ -50,12 +50,11 @@ See `GOOGLE_PLAY_READINESS.md`. Nothing has been submitted.
 - Difficulty: low
 - The education WebView loads the YouTube player chrome. Tapping the red play button to start the stream was not done.
 
-## Selected-point panel clipping
+## Callout title ellipsis
 
-- Priority: medium
-- Difficulty: medium
-- Human effort: about 1 hour, then compare with iOS
-- The air-quality panel title is clipped under the top map controls on this 1080x2400 emulator. The PM2.5 value itself is readable.
+- Priority: low
+- Difficulty: low
+- The panel now drops below the pin when it would cover the map controls (`evidence/24-callout-below.png`). The Spanish title still uses one line inside the 300px card, so it ellipsizes. Values and the nearest-sensor cards are readable.
 
 ## Historical scrub, sensor callout, and restart
 

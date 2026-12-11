@@ -64,8 +64,15 @@ const FILTER_MIN_YEAR = 2019;
 const BOTTOM_TAB_BAR_RESERVE = 6;
 /** AqiPanel callout sizing for above/below placement and horizontal shift clamping. */
 const CALLOUT_WIDTH = 300;
-const CALLOUT_HEIGHT_ESTIMATE = 210;
+/** Compact panel: title, PM2.5 value, and the two sensor cards. 210px was too short and still covered the controls. */
+const CALLOUT_HEIGHT_ESTIMATE = 620;
 const CALLOUT_SCREEN_GUTTER = 12;
+/**
+ * Left map controls (alert, model, zoom) measured from `MapScaleActions`:
+ * 8px below the status inset, two 34px pills, 6px gaps, and a 65px zoom pill.
+ * Callouts placed above a pin must clear this stack on both platforms.
+ */
+const MAP_CONTROL_STACK_HEIGHT = 8 + 34 + 6 + 34 + 6 + 65 + 12;
 /** Ignore map taps shortly after AqiPanel / callout touch (shared with SsfMap). */
 const PANEL_TOUCH_LOCK_MS = 300;
 /** Day/Month filter dropdown enter/exit animation timings (ms) and slide offsets. */
@@ -695,11 +702,12 @@ export function SsfAirQualityScreen({
     [subDropdownOpacity, subDropdownTranslateX],
   );
 
-  /** Flip callout above/below the pin based on available space under the status bar. */
+  /** Flip the callout below the pin when it would cover the status bar or map controls. */
   const selectedCalloutPlacement = useMemo<'above' | 'below'>(() => {
     if (!selected?.screenPointY) return 'above';
     const requiredTopSpace = CALLOUT_HEIGHT_ESTIMATE + 24;
-    return selected.screenPointY - requiredTopSpace >= insets.top ? 'above' : 'below';
+    const topLimit = insets.top + MAP_CONTROL_STACK_HEIGHT;
+    return selected.screenPointY - requiredTopSpace >= topLimit ? 'above' : 'below';
   }, [insets.top, selected?.screenPointY]);
 
   /** Horizontal shift so the 300px callout card stays within screen gutters. */

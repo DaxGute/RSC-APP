@@ -13,6 +13,7 @@ Baseline: `bd90c2dcc8831d0a77604ba4f221461287366897` (`origin/main` at branch cr
 | `lib/shell/supabasePublicKey.test.ts` | Covers publishable preference, anon fallback, and empty values. |
 | `lib/shell/supabase.ts` | Uses that resolver. Logs only presence and source, never the key. |
 | `hooks/useAirQualityReminder.ts` | On Android, a failed Expo push-token registration keeps the local reminder. iOS still rolls the reminder back. |
+| `components/map/SsfAirQualityScreen.tsx` | The selection callout uses the real compact-panel height and clears the shared alert/model/zoom stack before it is placed above a pin. |
 | `.env.example` | Documents both key variables and the public Mapbox token. No real values. |
 | `README.md` | Documents the preferred publishable key and the anon-key fallback. States that the remote iOS EAS environment was not changed. |
 | `package.json` | Adds `npm test` for the key resolver. |
