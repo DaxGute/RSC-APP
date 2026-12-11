@@ -50,6 +50,8 @@ npm ci
 npx expo prebuild --platform android --no-install
 ```
 
+Prebuild applies `plugins/withAndroidBuild.js`, which removes Mapbox's unused fine and coarse location permissions. Do not pass `--clean` if `android\app\debug.keystore` already exists. A new keystore cannot update the installed app, and uninstalling it would create another anonymous Supabase user on the next launch.
+
 Create `android\local.properties` if prebuild did not:
 
 ```text

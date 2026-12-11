@@ -8,7 +8,7 @@ Baseline: `bd90c2dcc8831d0a77604ba4f221461287366897` (`origin/main` at branch cr
 | File | Why |
 |---|---|
 | `app.json` | Set `android.package` to `com.rscapp.metric`, matching the iOS bundle id. Registered the Gradle config plugin. |
-| `plugins/withAndroidBuild.js` | Caps Gradle at 2048m and 2 workers. Builds `arm64-v8a` and `x86_64` only. |
+| `plugins/withAndroidBuild.js` | Caps Gradle at 2048m and 2 workers. Builds `arm64-v8a` and `x86_64` only. Removes Mapbox's unused fine and coarse location permissions. |
 | `lib/shell/supabasePublicKey.ts` | Chooses the public Supabase key without treating it as a JWT. |
 | `lib/shell/supabasePublicKey.test.ts` | Covers publishable preference, anon fallback, and empty values. |
 | `lib/shell/supabase.ts` | Uses that resolver. Logs only presence and source, never the key. |
@@ -35,6 +35,7 @@ No dependency versions were added or upgraded. `npm ci` installed the existing l
 - Mapbox's download token stays unset. `@rnmapbox/maps` 10.3 does not require it.
 - `expo-dev-client` remains in the project. The release APK still embeds `assets/index.android.bundle` and launches without Metro.
 - Gradle home is `C:\g` because Ninja cannot open the longer default cache path.
+- Device location stays unused. The config plugin strips `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` that `@rnmapbox/maps` merges in. This matches the existing iOS plist note. Alert locations are still map taps.
 
 ## iOS implications
 
@@ -43,6 +44,7 @@ Shared changes are the key resolver and the Android-only branch in reminder savi
 - iOS builds that set only `EXPO_PUBLIC_SUPABASE_ANON_KEY` keep working. The new variable is optional.
 - iOS reminder failure handling is unchanged: a failed token write still clears the reminder and surfaces the existing connection alert.
 - No remote EAS environment variable was edited. A future optional change is to add `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` on EAS. It is not required.
+- The location-permission removal is Android-only. The iOS plist note is unchanged.
 - iOS runtime was not executed. This machine is Windows.
 
 ## Environment variables

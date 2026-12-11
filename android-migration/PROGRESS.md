@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. Wind arrows draw and stay still. An Android MarkerView band was installed, its two frames were byte-identical, and that change was removed. The release APK is the restored build below. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the arrow pulse.
+Push is blocked on GitHub authentication. The current release APK no longer requests device location. Mapbox still draws the live map. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the within-hour arrow pulse.
 
 ## Baseline
 
@@ -23,7 +23,7 @@ Push is blocked on GitHub authentication. Wind arrows draw and stay still. An An
 - The reminder modal saved Moderado on the device. It was still there after force-stop. A cold start with the radios off kept the reminder pin and omitted live sensors; turning the network back on restored them.
 - Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
 - A later pass on the restored APK, map then graph then education, is `android-migration/evidence/rsc-current.mp4` (about 0.9 MB, not in Git).
-- `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,414 bytes, SHA-256 `6643656B5E768E9F9ABE4CFEE558A9DF0303316C5DF8E4F81E07DC35FA373F74`).
+- `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Its manifest has no location permission. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,382 bytes, SHA-256 `7BF38B9416017576EAB18AD655DE33D5E5F484BD1B0C9338461E0A2EB728851F`).
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
 
 ## Build status
@@ -32,9 +32,10 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 - Repo path: `C:\Users\DaxGute\Desktop\RSC-APP\android\app\build\outputs\apk\release\app-release.apk`
 - Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.apk`
-- Size: 115948833 bytes
-- SHA-256: `55563A9902C199ACDC01476782D5EA419EDC2E6BAAC22EB4E2C9AE2275A9622B`
+- Size: 115948793 bytes
+- SHA-256: `BBF2BCFE6EE254EFCF6623A9223195E063220E564FE208CCA9B33E33C0EA4538`
 - Variant: `assembleRelease`, ABIs `arm64-v8a` and `x86_64`, debug-keystore signature, embedded `assets/index.android.bundle`
+- `aapt dump permissions` has no `ACCESS_FINE_LOCATION` or `ACCESS_COARSE_LOCATION`
 
 `npx tsc --noEmit` passed after the title wrap. `npm test` passed (5 tests). The launch smoke script passed on the installed title-wrap APK.
 
@@ -50,7 +51,8 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Ninja failed on a Gradle cache path longer than 260 characters. `GRADLE_USER_HOME=C:\g` fixed it.
 - `git push` does not complete. With prompts disabled it asks for a GitHub username. With the credential manager enabled it waits and never opens a connection to GitHub. Local commits are intact.
 - Forecast wind arrows paint, then stay still. Feature updates, a new source id, and a style-expression band were each installed and compared. None of them changed the arrow pixels, so those experiments were removed and the previous APK was restored.
-- An Android-only `MarkerView` band (wave above 0.55, at most 36 arrows) was built and installed. Frames two seconds apart, `evidence/69-pulse-a.png` and `evidence/70-pulse-b.png`, were byte-identical (`4B7A67D3C1790933BC210533C15D5C6A4C32A292AAECA5BAD087184952452F3A`). The source change was reverted and the installed APK was restored to `55563A9902C199ACDC01476782D5EA419EDC2E6BAAC22EB4E2C9AE2275A9622B`.
+- An Android-only `MarkerView` band (wave above 0.55, at most 36 arrows) was built and installed. Frames two seconds apart, `evidence/69-pulse-a.png` and `evidence/70-pulse-b.png`, were byte-identical (`4B7A67D3C1790933BC210533C15D5C6A4C32A292AAECA5BAD087184952452F3A`). The source change was reverted.
+- Mapbox's Android library added fine and coarse location. The app does not read device location. `plugins/withAndroidBuild.js` now removes both permissions at manifest merge. The rebuilt APK still showed sensors and the heatmap (`evidence/71-no-location.png`). The same anonymous session stayed signed in.
 
 ## External blockers
 

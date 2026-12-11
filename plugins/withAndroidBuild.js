@@ -1,4 +1,34 @@
-const { withGradleProperties } = require('@expo/config-plugins');
+const { withAndroidManifest, withGradleProperties } = require('@expo/config-plugins');
+
+/** Mapbox declares these. The app never reads device location, matching the iOS plist note. */
+const BLOCKED_ANDROID_PERMISSIONS = [
+  'android.permission.ACCESS_COARSE_LOCATION',
+  'android.permission.ACCESS_FINE_LOCATION',
+];
+
+function withBlockedLocationPermissions(config) {
+  return withAndroidManifest(config, (exported) => {
+    const manifest = exported.modResults.manifest;
+    manifest.$ = manifest.$ ?? {};
+    manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    const permissions = manifest['uses-permission'] ?? [];
+    for (const name of BLOCKED_ANDROID_PERMISSIONS) {
+      const existing = permissions.find((item) => item.$?.['android:name'] === name);
+      if (existing) {
+        existing.$['tools:node'] = 'remove';
+      } else {
+        permissions.push({
+          $: {
+            'android:name': name,
+            'tools:node': 'remove',
+          },
+        });
+      }
+    }
+    manifest['uses-permission'] = permissions;
+    return exported;
+  });
+}
 
 function setGradleProperty(modResults, key, value) {
   const existing = modResults.find((item) => item.type === 'property' && item.key === key);
@@ -14,6 +44,7 @@ function setGradleProperty(modResults, key, value) {
  * emulator (x86_64) and a typical phone (arm64-v8a) can both install.
  */
 function withAndroidBuild(config) {
+  config = withBlockedLocationPermissions(config);
   return withGradleProperties(config, (exported) => {
     setGradleProperty(
       exported.modResults,

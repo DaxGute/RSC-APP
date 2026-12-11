@@ -9,7 +9,7 @@ Nothing was uploaded or submitted.
 | targetSdk / compileSdk | 36, from the Expo SDK 54 prebuild |
 | minSdk | 24 |
 | Release APK | Built locally. Sideloadable. Signed with the debug keystore |
-| Android App Bundle | Rebuilt locally to match the latest APK and not submitted. `android\app\build\outputs\bundle\release\app-release.aab` (68,318,414 bytes, SHA-256 `6643656B5E768E9F9ABE4CFEE558A9DF0303316C5DF8E4F81E07DC35FA373F74`). Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab`. Same debug signing as the APK, so Play will not accept it as an upload |
+| Android App Bundle | Rebuilt locally to match the latest APK and not submitted. `android\app\build\outputs\bundle\release\app-release.aab` (68,318,382 bytes, SHA-256 `7BF38B9416017576EAB18AD655DE33D5E5F484BD1B0C9338461E0A2EB728851F`). Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab`. Same debug signing as the APK, so Play will not accept it as an upload |
 | Upload keystore | Missing. Play requires a key that is not the debug keystore, plus Play App Signing |
 | Play Console app | Not created from this machine |
 | Service account for `eas submit` | Missing. `eas.json` `submit.production` is empty |
@@ -17,7 +17,7 @@ Nothing was uploaded or submitted.
 | Privacy policy | `PRIVACY.md` exists in the repo. Play needs a public URL. That URL was not verified |
 | Data safety form | Not filled in. The app uses Supabase anonymous auth, location-like map picks the user chooses, and notification tokens when alerts are enabled |
 | Store assets | Adaptive icon uses `assets/rise-south-city-logo.png`. A 512 feature graphic and phone screenshots for the listing were not prepared. Emulator evidence is in `evidence/` |
-| Permissions | Internet and network state come from the template. `POST_NOTIFICATIONS` is requested by `expo-notifications`. The Mapbox SDK's location APIs are declared on iOS as unused; confirm the generated Android manifest before the listing and remove unused location permissions if the plugin added them |
+| Permissions | The release APK does not request fine or coarse location. `plugins/withAndroidBuild.js` removes the two permissions `@rnmapbox/maps` merges in. `POST_NOTIFICATIONS` remains for local reminders. The merged APK also includes internet, network state, vibrate, boot completed, wake lock, audio settings, record audio, storage, system alert window, and launcher-badge permissions that Expo modules add. Location is no longer one of them |
 | Content rating, target audience, ads | Not started. The app does not show ads in source |
 | Testing track | Internal testing was not configured |
 
