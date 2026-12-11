@@ -8,7 +8,7 @@
 
 - Branch: `android-port`
 - Initial commit: `bd90c2dcc8831d0a77604ba4f221461287366897`
-- `android-port` tracks `origin/android-port`. The tip that added the stricter smoke check is `58321bf867f5f9f9754aa95a5f64304d23354db9`.
+- `android-port` tracks `origin/android-port`. The verified APK size and checksum are in `BUILD_INSTRUCTIONS.md`.
 - Package: `com.rscapp.metric`
 - Windows Hypervisor Platform and Virtual Machine Platform: enabled
 - `LongPathsEnabled`: 1
