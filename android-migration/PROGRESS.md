@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. The latest APK and App Bundle include the callout and time-filter fixes. Day, month, graph paging, and a 720x1280 layout check are recorded in `TEST_RESULTS.md`.
+Push is blocked on GitHub authentication. Hardware back from the projection overlay returns to the map. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and two low-priority callout layout notes.
 
 ## Baseline
 
