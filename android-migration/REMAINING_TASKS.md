@@ -44,11 +44,18 @@ See `GOOGLE_PLAY_READINESS.md`. Nothing has been submitted.
 - Human effort: 10 minutes
 - The rebuilt APK includes the fallback and relaunched successfully. Setting a threshold and confirming the local reminder is kept was not clicked through.
 
-## Video playback
+## YouTube stream start
 
 - Priority: low
 - Difficulty: low
-- The Education tab renders the Spanish video cards and "Tap to play" rows. A WebView playback session was not completed in this pass.
+- The education WebView loads the YouTube player chrome. Tapping the red play button to start the stream was not done.
+
+## Selected-point panel clipping
+
+- Priority: medium
+- Difficulty: medium
+- Human effort: about 1 hour, then compare with iOS
+- The air-quality panel title is clipped under the top map controls on this 1080x2400 emulator. The PM2.5 value itself is readable.
 
 ## Historical scrub, sensor callout, and restart
 

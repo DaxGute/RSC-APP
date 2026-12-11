@@ -103,3 +103,11 @@ npx tsc --noEmit
 ```
 
 `npm test` runs the Supabase public-key unit tests with Node's type stripper. There is no separate ESLint script in `package.json`.
+
+With an emulator or phone connected:
+
+```powershell
+powershell -File android-migration\scripts\android-smoke.ps1
+```
+
+That launches `com.rscapp.metric` and checks that the map, graph, and education tabs are in the UI hierarchy.

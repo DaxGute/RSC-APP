@@ -40,3 +40,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Large emulator recordings stay on disk and out of git
+android-migration/evidence/*.mp4

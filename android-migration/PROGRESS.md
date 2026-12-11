@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. The local branch is otherwise ready to publish.
+Push is blocked on GitHub authentication. Feature checks on the emulator continued after the APK relaunch.
 
 ## Baseline
 
@@ -19,7 +19,8 @@ Push is blocked on GitHub authentication. The local branch is otherwise ready to
 - AVD `rsc_phone` booted with WHPX. `adb` device `emulator-5554`.
 - `npm ci`, prebuild, and `assembleRelease` succeeded after setting `GRADLE_USER_HOME=C:\g`.
 - First release APK launched with Metro stopped. Embedded bundle: `assets/index.android.bundle`.
-- Map, sensors, graph, calendar, education, Spanish toggle, alert banner, and the projection screen were exercised. See `TEST_RESULTS.md`.
+- Map selection, timeline scrub to 2 a.m., YouTube WebView, local reminder without FCM, backgrounding, and an offline projection load were exercised. See `TEST_RESULTS.md`.
+- Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
 
 ## Build status
