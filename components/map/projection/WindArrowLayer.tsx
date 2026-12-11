@@ -183,6 +183,8 @@ export function WindArrowLayer({
         id={layerId}
         style={{
           textField: '↑',
+          // Streets' default font has no arrow glyph, so the symbols never paint.
+          textFont: ['DIN Pro Medium', 'Arial Unicode MS Regular'],
           textRotate: ['get', 'angleDeg'],
           textSize: ['get', 'finalTextSize'],
           textOpacity: ['get', 'opacity'],

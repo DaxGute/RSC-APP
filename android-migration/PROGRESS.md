@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. A sensor-dot tap showed the observed reading rather than an interpolated estimate. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and two low-priority callout layout notes.
+Push is blocked on GitHub authentication. Wind arrows now paint on the projection map. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and two low-priority callout layout notes.
 
 ## Baseline
 
@@ -21,7 +21,7 @@ Push is blocked on GitHub authentication. A sensor-dot tap showed the observed r
 - First release APK launched with Metro stopped. Embedded bundle: `assets/index.android.bundle`.
 - Map selection, timeline scrub to 2 a.m., YouTube WebView, local reminder without FCM, backgrounding, and an offline projection load were exercised. See `TEST_RESULTS.md`.
 - Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
-- `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,317,928 bytes, SHA-256 `AA6B5D2495FB8383A4A16024DA92AE12C4E4949DAA01E9FEFD9DDCCC7DD28684`).
+- `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,344 bytes, SHA-256 `678FC6083CFDDF0602D7706711105B2B12FEEAFDC3287101BBD9CCCA83E96E3C`).
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
 
 ## Build status
@@ -30,8 +30,8 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 - Repo path: `C:\Users\DaxGute\Desktop\RSC-APP\android\app\build\outputs\apk\release\app-release.apk`
 - Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.apk`
-- Size: 115948681 bytes
-- SHA-256: `78B58945BD1A0CA0F228B2BB9CA856D847C1A3B126652157B469B4AF38BA9A22`
+- Size: 115948713 bytes
+- SHA-256: `6173C8492AEDD6537C55BACF9329A4F6BB760B71B52DD52F03C8D547AC9FAAF1`
 - Variant: `assembleRelease`, ABIs `arm64-v8a` and `x86_64`, debug-keystore signature, embedded `assets/index.android.bundle`
 
 `npx tsc --noEmit` passed. `npm test` passed (5 tests).
