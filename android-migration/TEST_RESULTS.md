@@ -13,7 +13,7 @@ Later screenshots, including the callout and the local notification, are from th
 | Selected-location AQI | Tap the map and see PM2.5, category, and nearest sensor | Panel showed 19.4, Moderado, nearest sensor 19.0, 0.56 mi. The Spanish title wraps onto two lines: "Estimación de calidad del aire" | PASS | `evidence/49-title-wrap.png` | |
 | PM2.5 / AQI toggle | The callout can switch metrics | Switching to AQI showed ICA ESTIMADO 81, Moderado, nearest sensor 86 AQI | PASS | `evidence/48-aqi-toggle.png` | |
 | Sensor marker | Tap a sensor dot and see its own reading | Panel title was "Lectura del sensor" with PM2.5 OBSERVADO 27.1, Moderado. The nearest-sensor cards were not shown | PASS | `evidence/44-sensor-tap.png` | |
-| Historical scrub | Drag the timeline off NOW | Scrubber moved to 2 a.m. and the panel reported no sensor or grid data for that hour | PASS | `evidence/13-timeline.png` | Empty historical hours are expected |
+| Historical scrub | Drag the timeline off NOW | An earlier scrub to 2 a.m. reported no sensor or grid data. A later scrub to the same label showed PM2.5 28.5, Moderado, with the callout still open | PASS | `evidence/13-timeline.png`, `evidence/97-timeline-2am.png` | Whether an hour is empty depends on the stored readings |
 | Historical day | The day menu loads a past day | "Hace 3 días" loaded a day timeline ending at 11 p.m. | PASS | `evidence/34-ayer.png` | The first submenu taps missed until the menu's parent was expanded |
 | Historical month | The month menu loads a past month | "Oct '26" loaded, timeline labeled 31 Oct 26, selected point 3.3 Bueno | PASS | `evidence/36-month-picked.png` | |
 | Graph and calendar | 7-day bars and a colored month, including a month change | Rolling 7-day chart, peak avg 57, then the calendar moved from December 2026 to November 2026. December 2026 showed Bueno for 7 days and Moderado for 2 days | PASS | `03-graph.png`, `evidence/38-graph-prev-month.png`, `evidence/90-yearly-pm25.png` | Weekday headings stay Sun–Sat. The calendar does not set a locale |
@@ -45,8 +45,8 @@ Later screenshots, including the callout and the local notification, are from th
 
 | Check | Result |
 |---|---|
-| `npm test` (Supabase key resolver) | PASS, 5 tests, re-run after the callout title wrap |
-| `tsc --noEmit` | PASS after the callout title wrap. Node tests use a `.ts` import suffix, so `**/*.test.ts` stays excluded from `tsc` |
+| `npm test` (Supabase key resolver) | PASS, 5 tests, re-run on the current `android-port` tree |
+| `tsc --noEmit` | PASS on the current `android-port` tree. Node tests use a `.ts` import suffix, so `**/*.test.ts` stays excluded from `tsc` |
 | Launch smoke script | PASS after the title-wrap APK. Tabs Map, Graph, and Education were present |
 | `android-migration/scripts/android-smoke.ps1` | PASS on `emulator-5554`. It found the map, graph, and education tabs |
 | iOS runtime | NOT TESTED. No Apple toolchain on this PC |

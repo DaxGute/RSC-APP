@@ -61,6 +61,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - The education privacy link opens the GitHub `PRIVACY.md` page, including the June 2026 policy title and introduction.
 - With no selection, Alerta shows the map-pick banner. Cancelling it returns to the normal map and does not save a reminder.
 - Revoking notification permission and choosing a reminder band shows the Android system prompt. Don't allow was tapped, and the permission was granted again. No reminder was saved.
+- A later timeline scrub to 2 a.m. showed a live estimate of 28.5 Moderado. `npm test` and `tsc --noEmit` passed again on this branch.
 
 ## External blockers
 
