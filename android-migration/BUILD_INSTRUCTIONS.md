@@ -112,4 +112,4 @@ With an emulator or phone connected:
 powershell -File android-migration\scripts\android-smoke.ps1
 ```
 
-That launches `com.rscapp.metric` and checks that the map, graph, and education tabs are in the UI hierarchy.
+That cold-starts `com.rscapp.metric` and waits until the map, graph, and education tabs are present along with the alert button and a zoom control.
