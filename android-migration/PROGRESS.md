@@ -21,6 +21,7 @@ Push is blocked on GitHub authentication. Feature checks on the emulator continu
 - First release APK launched with Metro stopped. Embedded bundle: `assets/index.android.bundle`.
 - Map selection, timeline scrub to 2 a.m., YouTube WebView, local reminder without FCM, backgrounding, and an offline projection load were exercised. See `TEST_RESULTS.md`.
 - Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
+- `bundleRelease` succeeded. The AAB is debug-signed and was not uploaded.
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
 
 ## Build status
