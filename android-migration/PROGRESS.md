@@ -2,7 +2,7 @@
 
 ## Current task
 
-Install a user-level Android toolchain (Node.js 22, JDK 17, SDK platform 36, build-tools 36.0.0, NDK 27.1.12297006, CMake 3.22.1, platform-tools, emulator, Google APIs system image) and project dependencies.
+Compile the release APK (`assembleRelease`) for `arm64-v8a` and `x86_64`.
 
 ## Baseline
 
@@ -17,9 +17,15 @@ Install a user-level Android toolchain (Node.js 22, JDK 17, SDK platform 36, bui
 ## Completed
 
 - Verified the post-reboot Windows configuration.
-- Created `android-port` from clean `main`.
+- Created `android-port` from clean `main`. First checkpoint commit: `28b2959963458b41b441091ad819ffc7cbc0ace7`.
 - Set the Android package id in `app.json`.
-- Public Supabase key selection prefers `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and falls back to `EXPO_PUBLIC_SUPABASE_ANON_KEY`, without assuming a JWT shape.
+- Public Supabase key selection prefers `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and falls back to `EXPO_PUBLIC_SUPABASE_ANON_KEY`, without assuming a JWT shape. Unit tests passed (5/5).
+- A live read of `purple_air` with the publishable key returned one row. `@supabase/supabase-js` 2.103.0 accepts that key without a library upgrade.
+- Installed Node v22.24.0, npm 10.9.9, Temurin JDK 17.0.21.1, Android platform 36, build-tools 36.0.0, NDK 27.1.12297006, CMake 3.22.1, platform-tools, emulator, and the Android 36 Google APIs x86_64 system image.
+- `npm ci` installed 828 packages.
+- `npx expo prebuild --platform android` generated `android/` (gitignored). Package `com.rscapp.metric`.
+- Created AVD `rsc_phone` (Pixel 6, API 36, 1536 MB RAM, 2 cores). Not booted yet, so Gradle can use the RAM.
+- Gradle is limited to 2 workers and a 2048m heap via `plugins/withAndroidBuild.js`. Native ABIs are `arm64-v8a` and `x86_64`.
 
 ## Remaining
 
