@@ -55,6 +55,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Mapbox's Android library added fine and coarse location. The app does not read device location. `plugins/withAndroidBuild.js` now removes both permissions at manifest merge. The rebuilt APK still showed sensors and the heatmap (`evidence/71-no-location.png`). The same anonymous session stayed signed in.
 - On the education tab, Bueno expanded, the health slider changed the mortality and ER estimates, Privacidad opened Chrome, and Comentarios showed the no-mail fallback. Burlete Para Puertas played in the WebView, and Supuestos de apoyo expanded.
 - The language switch goes from Spanish to English and back. The education copy follows it. The saved preference was left on Spanish.
+- Live-map zoom in reaches street names such as Forbes Blvd, and zoom out returns to the airport view. Zooming out from the default frame does not widen past the South San Francisco bounds. Citation 1 opens Chrome.
 
 ## External blockers
 
