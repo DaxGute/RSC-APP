@@ -56,6 +56,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - On the education tab, Bueno expanded, the health slider changed the mortality and ER estimates, Privacidad opened Chrome, and Comentarios showed the no-mail fallback. Burlete Para Puertas played in the WebView, and Supuestos de apoyo expanded.
 - The language switch goes from Spanish to English and back. The education copy follows it. The saved preference was left on Spanish.
 - Live-map zoom in reaches street names such as Forbes Blvd, and zoom out returns to the airport view. Zooming out from the default frame does not widen past the South San Francisco bounds. Citation 1 opens Chrome.
+- The graph's yearly PM2.5 chart rendered January through December. The December calendar legend showed 7 good days and 2 moderate days.
 
 ## External blockers
 
