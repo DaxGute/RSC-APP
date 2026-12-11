@@ -605,13 +605,23 @@ Expo Push Notifications
 
 ## Environment Variables
 
-Required:
+Required at build time. See `.env.example`. Do not commit real values.
 
 EXPO_PUBLIC_SUPABASE_URL
 
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+
+Preferred public API key. Accepts a modern publishable key (`sb_publishable_...`) or a legacy anon JWT. The app does not require the key to be a JWT.
+
 EXPO_PUBLIC_SUPABASE_ANON_KEY
 
+Fallback when the publishable variable is unset. Existing iOS EAS environments can keep using this variable alone. Either key format is valid.
+
 EXPO_PUBLIC_MAPBOX_TOKEN
+
+Public Mapbox token (`pk.`). A Mapbox downloads token is not required for `@rnmapbox/maps` 10.
+
+The production iOS EAS environment was not changed. Adding `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` there later is optional.
 
 ---
 
@@ -626,11 +636,13 @@ npm install
 
 npm start
 
-For Mapbox:
+For a native Mapbox build:
 
 npx expo prebuild
 
 npx expo run:ios
+
+npx expo run:android
 
 ---
 

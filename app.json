@@ -22,6 +22,7 @@
       }
     },
     "android": {
+      "package": "com.rscapp.metric",
       "adaptiveIcon": {
         "foregroundImage": "./assets/rise-south-city-logo.png",
         "backgroundColor": "#ffffff"

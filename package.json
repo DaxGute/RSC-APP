@@ -6,6 +6,7 @@
     "start": "expo start",
     "start:localhost": "expo start --localhost",
     "android": "expo run:android",
+    "test": "node --experimental-strip-types --test lib/shell/supabasePublicKey.test.ts",
     "ios": "expo run:ios",
     "ios:sim": "REACT_NATIVE_PACKAGER_HOSTNAME=localhost expo run:ios",
     "web": "expo start --web"

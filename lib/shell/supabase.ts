@@ -1,13 +1,17 @@
 /**
  * Typed Supabase client for React Native (AsyncStorage session persistence).
  * Row types and `Database` schema — regenerate from the dashboard when columns change.
- * Requires `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` at build time.
+ * Requires `EXPO_PUBLIC_SUPABASE_URL` and a public API key at build time.
+ * Prefer `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+ * remains the fallback so existing iOS environments keep working.
  */
 
 import 'react-native-url-polyfill/auto';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type User } from '@supabase/supabase-js';
+
+import { resolveSupabasePublicKey } from './supabasePublicKey';
 
 /** One PurpleAir sensor row from the ingestion pipeline (`purple_air` table). */
 export interface PurpleAirRow {
@@ -149,24 +153,29 @@ export interface Database {
 }
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const supabaseKey = resolveSupabasePublicKey({
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+});
 
 console.log('SUPABASE_URL present:', !!SUPABASE_URL);
-console.log('SUPABASE_ANON_KEY present:', !!SUPABASE_ANON_KEY);
+console.log('SUPABASE_KEY present:', supabaseKey.present);
+console.log('SUPABASE_KEY source:', supabaseKey.source);
 
-if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+if (!SUPABASE_URL || !supabaseKey.key) {
   console.error('Missing Supabase env vars at startup', {
     hasUrl: !!SUPABASE_URL,
-    hasAnonKey: !!SUPABASE_ANON_KEY,
+    hasKey: supabaseKey.present,
+    keySource: supabaseKey.source,
   });
 
   throw new Error(
-    'Missing EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY in the build environment.'
+    'Missing EXPO_PUBLIC_SUPABASE_URL or a public Supabase key. Set EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY (preferred) or EXPO_PUBLIC_SUPABASE_ANON_KEY.'
   );
 }
 
 /** Shared client — import this rather than calling `createClient` again. */
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+export const supabase = createClient<Database>(SUPABASE_URL, supabaseKey.key, {
   auth: {
     storage: AsyncStorage,
     autoRefreshToken: true,
