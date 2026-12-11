@@ -34,7 +34,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - SHA-256: `55563A9902C199ACDC01476782D5EA419EDC2E6BAAC22EB4E2C9AE2275A9622B`
 - Variant: `assembleRelease`, ABIs `arm64-v8a` and `x86_64`, debug-keystore signature, embedded `assets/index.android.bundle`
 
-`npx tsc --noEmit` passed. `npm test` passed (5 tests).
+`npx tsc --noEmit` passed after the title wrap. `npm test` passed (5 tests). The launch smoke script passed on the installed title-wrap APK.
 
 ## Decisions
 

@@ -35,8 +35,9 @@ Later screenshots, including the callout and the local notification, are from th
 
 | Check | Result |
 |---|---|
-| `npm test` (Supabase key resolver) | PASS, 5 tests, re-run after the wind-arrow change |
-| `tsc --noEmit` | PASS after the wind-arrow change. Node tests use a `.ts` import suffix, so `**/*.test.ts` stays excluded from `tsc` |
+| `npm test` (Supabase key resolver) | PASS, 5 tests, re-run after the callout title wrap |
+| `tsc --noEmit` | PASS after the callout title wrap. Node tests use a `.ts` import suffix, so `**/*.test.ts` stays excluded from `tsc` |
+| Launch smoke script | PASS after the title-wrap APK. Tabs Map, Graph, and Education were present |
 | `android-migration/scripts/android-smoke.ps1` | PASS on `emulator-5554`. It found the map, graph, and education tabs |
 | iOS runtime | NOT TESTED. No Apple toolchain on this PC |
 
