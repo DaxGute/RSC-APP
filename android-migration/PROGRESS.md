@@ -2,7 +2,7 @@
 
 ## Current task
 
-Commit the verified Android port and push `android-port`.
+Push is blocked on GitHub authentication. The local branch is otherwise ready to publish.
 
 ## Baseline
 
@@ -44,7 +44,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 - `sdkmanager` semicolon ids were split by the new `android` CLI. Packages were installed as `platforms/android-36` and similar slash ids.
 - Ninja failed on a Gradle cache path longer than 260 characters. `GRADLE_USER_HOME=C:\g` fixed it.
-- `git push` of the first commits sat in `git-remote-https` with no established GitHub connection while Git Credential Manager was running. Retry after the rebuild.
+- `git push` does not complete. With prompts disabled it asks for a GitHub username. With the credential manager enabled it waits and never opens a connection to GitHub. Local commits are intact.
 
 ## External blockers
 
@@ -54,4 +54,4 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 ## Next recommended action
 
-Finish the release rebuild, install it, confirm launch, record the new SHA-256, commit, and push `android-port`.
+Sign in to GitHub in GitHub Desktop or Git Credential Manager, then run `git push -u origin android-port` from this repo. The local branch has not been pushed.
