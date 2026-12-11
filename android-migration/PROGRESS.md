@@ -67,6 +67,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - `android-migration/scripts/android-smoke.ps1` passed again on the installed release APK.
 - An empty hour on Hace 7 días shows the Datos insuficientes card. The map is back on Hoy.
 - The reminder modal shows the 30m through 24h cooldown chips, with 1h selected. The leftover reminder was cleared, and the map callout was closed.
+- A cold start still logs a publishable Supabase key and an existing session. Firebase still has no default options. The saved log redacts the user id. The map is on Hoy.
 
 ## External blockers
 

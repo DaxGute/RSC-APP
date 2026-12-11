@@ -1,0 +1,8 @@
+﻿Sanitized cold-start log from emulator-5554. User ids removed. No keys or URLs.
+12-10 21:32:01.487 W FirebaseApp: Default FirebaseApp failed to initialize because no default options were found.
+12-10 21:32:01.488 I FirebaseInitProvider: FirebaseApp initialization unsuccessful
+12-10 21:32:02.591 I ReactNativeJS: SUPABASE_URL present: true
+12-10 21:32:02.592 I ReactNativeJS: SUPABASE_KEY present: true
+12-10 21:32:02.592 I ReactNativeJS: SUPABASE_KEY source: publishable
+12-10 21:32:02.617 I ReactNativeJS: Running "main"
+12-10 21:32:02.648 I ReactNativeJS: existing session: [redacted-user]
