@@ -48,8 +48,8 @@ Later screenshots, including the callout and the local notification, are from th
 |---|---|
 | `npm test` (Supabase key resolver) | PASS, 5 tests, re-run on the current `android-port` tree |
 | `tsc --noEmit` | PASS on the current `android-port` tree. Node tests use a `.ts` import suffix, so `**/*.test.ts` stays excluded from `tsc` |
-| Launch smoke script | PASS after the title-wrap APK. Tabs Map, Graph, and Education were present |
-| `android-migration/scripts/android-smoke.ps1` | PASS on `emulator-5554`. It found the map, graph, and education tabs |
+| Launch smoke script | PASS on the current installed release APK. Tabs Map, Graph, and Education were present |
+| `android-migration/scripts/android-smoke.ps1` | PASS on `emulator-5554`. It printed `SMOKE_PASS tabs=map,graph,education package=com.rscapp.metric` |
 | iOS runtime | NOT TESTED. No Apple toolchain on this PC |
 
 ## Mapbox native warnings
