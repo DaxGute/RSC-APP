@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. The local Moderado reminder now saves, survives a restart, and stays on the map when a cold start has no network. Remaining gaps are Firebase push, Play signing, and an iOS runtime check.
+Push is blocked on GitHub authentication. The wind arrows draw, and a two-second frame comparison shows they do not pulse. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and that arrow pulse.
 
 ## Baseline
 
