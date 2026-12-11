@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. Hardware back from the projection overlay returns to the map. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and two low-priority callout layout notes.
+Push is blocked on GitHub authentication. A sensor-dot tap showed the observed reading rather than an interpolated estimate. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and two low-priority callout layout notes.
 
 ## Baseline
 
