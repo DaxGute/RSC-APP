@@ -10,7 +10,8 @@ This file is the starting point on a new computer. It does not depend on the pre
 | Branch | `android-port` |
 | Do not merge | Leave `main` at `bd90c2dcc8831d0a77604ba4f221461287366897` |
 | Instructions commit | `a5b09145f7e23d688b98a023dda7a1cad3a31cef` |
-| Tip commit | The next commit on `android-port`, subject `Record the handoff commit hash in the migration document.` Check out that tip. `git rev-parse HEAD` should show it, and its parent should be `a5b09145f7e23d688b98a023dda7a1cad3a31cef`. |
+| Hash commit | `e033c29849fe32e1a045f72ff939f76b2309006d` |
+| Tip commit | `git rev-parse HEAD` on `android-port`. Its parent is `e033c29849fe32e1a045f72ff939f76b2309006d` and its subject is `Name the published handoff tip.` |
 
 Confirm after clone:
 
