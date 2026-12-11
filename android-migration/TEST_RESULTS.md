@@ -33,8 +33,9 @@ Later screenshots, including the callout and the local notification, are from th
 
 | Check | Result |
 |---|---|
-| `npm test` (Supabase key resolver) | PASS, 5 tests, run before the release build |
-| `tsc --noEmit` | PASS after `**/*.test.ts` was excluded. Node runs those tests directly and needs a `.ts` import suffix that `tsc` rejects |
+| `npm test` (Supabase key resolver) | PASS, 5 tests, re-run after the wind-arrow change |
+| `tsc --noEmit` | PASS after the wind-arrow change. Node tests use a `.ts` import suffix, so `**/*.test.ts` stays excluded from `tsc` |
+| `android-migration/scripts/android-smoke.ps1` | PASS on `emulator-5554`. It found the map, graph, and education tabs |
 | iOS runtime | NOT TESTED. No Apple toolchain on this PC |
 
 ## Mapbox native warnings
