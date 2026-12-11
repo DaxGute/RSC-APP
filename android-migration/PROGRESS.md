@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. A low map pin now keeps the callout above the timeline. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the one-line Spanish callout title.
+Push is blocked on GitHub authentication. The Spanish callout title now wraps onto two lines. Remaining gaps are Firebase push, Play signing, and an iOS runtime check.
 
 ## Baseline
 
@@ -21,7 +21,7 @@ Push is blocked on GitHub authentication. A low map pin now keeps the callout ab
 - First release APK launched with Metro stopped. Embedded bundle: `assets/index.android.bundle`.
 - Map selection, timeline scrub to 2 a.m., YouTube WebView, local reminder without FCM, backgrounding, and an offline projection load were exercised. See `TEST_RESULTS.md`.
 - Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
-- `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,408 bytes, SHA-256 `6C4227D782D35D41C5452BE6710C8463A6BDC5D4E1F77ECDC415A58247BBAD36`).
+- `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,414 bytes, SHA-256 `6643656B5E768E9F9ABE4CFEE558A9DF0303316C5DF8E4F81E07DC35FA373F74`).
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
 
 ## Build status
@@ -31,7 +31,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Repo path: `C:\Users\DaxGute\Desktop\RSC-APP\android\app\build\outputs\apk\release\app-release.apk`
 - Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.apk`
 - Size: 115948833 bytes
-- SHA-256: `1F5D9CAABD84A4A00980C4BB28188F0AEB065259883F965117F5DEB3CA8A0EBB`
+- SHA-256: `55563A9902C199ACDC01476782D5EA419EDC2E6BAAC22EB4E2C9AE2275A9622B`
 - Variant: `assembleRelease`, ABIs `arm64-v8a` and `x86_64`, debug-keystore signature, embedded `assets/index.android.bundle`
 
 `npx tsc --noEmit` passed. `npm test` passed (5 tests).

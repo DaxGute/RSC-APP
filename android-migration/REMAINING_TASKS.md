@@ -37,12 +37,6 @@ See `GOOGLE_PLAY_READINESS.md`. Nothing has been submitted.
 - Blocks Google Play: no
 - This Windows machine cannot run the iOS simulator or Xcode.
 
-## Callout title ellipsis
-
-- Priority: low
-- Difficulty: low
-- The panel now drops below the pin when it would cover the map controls (`evidence/24-callout-below.png`). The Spanish title still uses one line inside the 300px card, so it ellipsizes. Values and the nearest-sensor cards are readable.
-
 ## Production test user
 
 - Priority: low

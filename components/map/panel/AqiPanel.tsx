@@ -336,7 +336,7 @@ export function AqiPanel({
         {compact ? (
           <>
             <View style={styles.sheetTitleRow}>
-              <Text style={styles.sheetTitle} numberOfLines={1}>
+              <Text style={styles.sheetTitle} numberOfLines={2}>
                 {sheetPanelTitle(panel, content)}
               </Text>
               <View style={styles.sheetTitleActions}>
