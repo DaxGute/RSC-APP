@@ -59,6 +59,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - The graph's yearly PM2.5 chart rendered January through December. The December calendar legend showed 7 good days and 2 moderate days.
 - Citation 1 reaches a ScienceDirect article URL in Chrome. The emulator was not given a Google account. The publisher's bot check blocked the article text.
 - The education privacy link opens the GitHub `PRIVACY.md` page, including the June 2026 policy title and introduction.
+- With no selection, Alerta shows the map-pick banner. Cancelling it returns to the normal map and does not save a reminder.
 
 ## External blockers
 
