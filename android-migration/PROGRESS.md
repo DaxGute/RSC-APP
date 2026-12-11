@@ -23,6 +23,7 @@
 - The reminder modal saved Moderado on the device. It was still there after force-stop. A cold start with the radios off kept the reminder pin and omitted live sensors; turning the network back on restored them.
 - Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
 - A later pass on the restored APK, map then graph then education, is `android-migration/evidence/rsc-current.mp4` (about 0.9 MB, not in Git).
+- A recording of the current release APK, map then graph then education then back to the map, is `android-migration/evidence/rsc-now.mp4` (732,848 bytes, not in Git).
 - `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Its manifest has no location permission. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,382 bytes, SHA-256 `7BF38B9416017576EAB18AD655DE33D5E5F484BD1B0C9338461E0A2EB728851F`).
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
 
@@ -68,6 +69,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - An empty hour on Hace 7 días shows the Datos insuficientes card. The map is back on Hoy.
 - The reminder modal shows the 30m through 24h cooldown chips, with 1h selected. The leftover reminder was cleared, and the map callout was closed.
 - A cold start still logs a publishable Supabase key and an existing session. Firebase still has no default options. The saved log redacts the user id. The map is on Hoy.
+- `evidence/rsc-now.mp4` records that same APK moving from the map to the graph, to education, and back to the map.
 
 ## External blockers
 
