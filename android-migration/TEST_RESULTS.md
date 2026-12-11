@@ -43,6 +43,7 @@ Later screenshots, including the callout and the local notification, are from th
 | Network loss | The app stays up when wifi and mobile data are disabled | A cold start with wifi and mobile data disabled opened the cached map and the saved reminder pin, with no sensor dots and no crash. Restoring the network and relaunching brought the yellow sensors and heatmap back. The initial splash has no separate offline message | PASS | `evidence/54-offline-launch.png`, `evidence/55-online-restored.png` | A failed first fetch does not show its own error screen |
 | Second screen size | Layout holds on a smaller phone | At a 720x1280 override, Alerta, Hoy, AHORA, and the tabs stayed inside the screen and the map had painted | PASS | `evidence/39-small-screen.png` | This was a display override on the same emulator, then restored to 1080x2400 |
 | Location permission | The sideload APK does not request device location | `aapt dump permissions` on the rebuilt APK has no fine or coarse location entry. After install, the same session opened the live map with yellow sensors and the heatmap | PASS | `evidence/71-no-location.png` | Play data-safety can say location is not collected. Other Expo permissions remain |
+| Memory | The live map stays within a phone-sized budget | After the smoke cold start, `dumpsys meminfo` reported TOTAL PSS 262,925 kB, native heap 85,160 kB, and Java heap 26,068 kB | PASS | command log | One snapshot. Not a long soak |
 
 ## Static checks
 
