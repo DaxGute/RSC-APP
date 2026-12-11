@@ -54,6 +54,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - An Android-only `MarkerView` band (wave above 0.55, at most 36 arrows) was built and installed. Frames two seconds apart, `evidence/69-pulse-a.png` and `evidence/70-pulse-b.png`, were byte-identical (`4B7A67D3C1790933BC210533C15D5C6A4C32A292AAECA5BAD087184952452F3A`). The source change was reverted.
 - Mapbox's Android library added fine and coarse location. The app does not read device location. `plugins/withAndroidBuild.js` now removes both permissions at manifest merge. The rebuilt APK still showed sensors and the heatmap (`evidence/71-no-location.png`). The same anonymous session stayed signed in.
 - On the education tab, Bueno expanded, the health slider changed the mortality and ER estimates, Privacidad opened Chrome, and Comentarios showed the no-mail fallback. Burlete Para Puertas played in the WebView, and Supuestos de apoyo expanded.
+- The language switch goes from Spanish to English and back. The education copy follows it. The saved preference was left on Spanish.
 
 ## External blockers
 
