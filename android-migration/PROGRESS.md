@@ -2,7 +2,7 @@
 
 ## Current task
 
-`android-port` is on GitHub. The current release APK no longer requests device location, and Mapbox still draws the live map. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the within-hour arrow pulse.
+`android-port` is on GitHub. The current release APK no longer requests device location, and Mapbox still draws the live map. A clean clone was rebuilt and launched; the steps and the files to copy off this computer are in `MIGRATION_HANDOFF.md`. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the within-hour arrow pulse.
 
 ## Baseline
 

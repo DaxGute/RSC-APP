@@ -50,7 +50,11 @@ npm ci
 npx expo prebuild --platform android --no-install
 ```
 
-Prebuild applies `plugins/withAndroidBuild.js`, which removes Mapbox's unused fine and coarse location permissions. Do not pass `--clean` if `android\app\debug.keystore` already exists. A new keystore cannot update the installed app, and uninstalling it would create another anonymous Supabase user on the next launch.
+Prebuild applies `plugins/withAndroidBuild.js`, which removes Mapbox's unused fine and coarse location permissions. Set `ANDROID_HOME` before prebuild so it writes `android\local.properties`. If that file is missing, Gradle still finds the SDK from `ANDROID_HOME`.
+
+The generated `android\app\debug.keystore` is the standard React Native debug certificate (SHA-1 `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`). A fresh prebuild writes that same file, so losing it does not block an update install over the current APK. Do not replace it with a newly generated keystore. A future Play upload keystore is a different file and must be backed up. Uninstalling the app still creates another anonymous Supabase user on the next launch.
+
+A clean clone of `android-port` was built and launched. See `MIGRATION_HANDOFF.md`.
 
 Create `android\local.properties` if prebuild did not:
 
