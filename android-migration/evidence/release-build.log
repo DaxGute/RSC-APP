@@ -1,0 +1,12 @@
+Sanitized excerpt from the local Gradle 8.14.3 release build.
+Local paths, IP addresses, and daemon debug output were removed.
+
+Android Bundled 43847ms index.ts (1946 modules)
+Done writing bundle output
+BUILD SUCCESSFUL in 19m 54s
+875 actionable tasks: 808 executed, 67 up-to-date
+
+The installed APK was produced by a later assembleRelease after unused location permissions were removed.
+That file is unchanged:
+115948793 bytes
+SHA-256 BBF2BCFE6EE254EFCF6623A9223195E063220E564FE208CCA9B33E33C0EA4538

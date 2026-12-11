@@ -8,6 +8,7 @@
 
 - Branch: `android-port`
 - Initial commit: `bd90c2dcc8831d0a77604ba4f221461287366897`
+- `android-port` tracks `origin/android-port`. The tip that added the stricter smoke check is `58321bf867f5f9f9754aa95a5f64304d23354db9`.
 - Package: `com.rscapp.metric`
 - Windows Hypervisor Platform and Virtual Machine Platform: enabled
 - `LongPathsEnabled`: 1
@@ -38,7 +39,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Variant: `assembleRelease`, ABIs `arm64-v8a` and `x86_64`, debug-keystore signature, embedded `assets/index.android.bundle`
 - `aapt dump permissions` has no `ACCESS_FINE_LOCATION` or `ACCESS_COARSE_LOCATION`
 
-`npx tsc --noEmit` passed after the title wrap. `npm test` passed (5 tests). The launch smoke script passed on the installed title-wrap APK.
+`npx tsc --noEmit` and `npm test` (5 tests) passed on this branch. The launch smoke script cold-starts the installed APK and waits for the alert button and a zoom control. A sanitized release-build excerpt is `evidence/release-build.log`.
 
 ## Decisions
 
