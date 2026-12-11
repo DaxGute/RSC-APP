@@ -22,6 +22,7 @@ Push is blocked on GitHub authentication. The wind arrows draw, and a two-second
 - Map selection, timeline scrub to 2 a.m., YouTube WebView, local reminder without FCM, backgrounding, and an offline projection load were exercised. See `TEST_RESULTS.md`.
 - The reminder modal saved Moderado on the device. It was still there after force-stop. A cold start with the radios off kept the reminder pin and omitted live sensors; turning the network back on restored them.
 - Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
+- A later pass on the restored APK, map then graph then education, is `android-migration/evidence/rsc-current.mp4` (about 0.9 MB, not in Git).
 - `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,414 bytes, SHA-256 `6643656B5E768E9F9ABE4CFEE558A9DF0303316C5DF8E4F81E07DC35FA373F74`).
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
 
@@ -58,4 +59,4 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 ## Next recommended action
 
-Sign in to GitHub in GitHub Desktop or Git Credential Manager, then run `git push -u origin android-port` from this repo. The local branch has not been pushed.
+Sign in to GitHub in GitHub Desktop or Git Credential Manager, then from this repo run `git push -u origin android-port`. The local branch tip to push includes `2304f22` and has not been pushed.
