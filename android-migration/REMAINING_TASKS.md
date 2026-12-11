@@ -43,12 +43,6 @@ See `GOOGLE_PLAY_READINESS.md`. Nothing has been submitted.
 - Difficulty: low
 - The panel now drops below the pin when it would cover the map controls (`evidence/24-callout-below.png`). The Spanish title still uses one line inside the 300px card, so it ellipsizes. Values and the nearest-sensor cards are readable.
 
-## Low-pin callout vs timeline
-
-- Priority: low
-- Difficulty: low
-- Day and month menus now receive taps (`evidence/34-ayer.png`, `evidence/36-month-picked.png`). A selection near the bottom of the map can still draw the callout over the timeline.
-
 ## Production test user
 
 - Priority: low

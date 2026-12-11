@@ -13,7 +13,7 @@ Baseline: `bd90c2dcc8831d0a77604ba4f221461287366897` (`origin/main` at branch cr
 | `lib/shell/supabasePublicKey.test.ts` | Covers publishable preference, anon fallback, and empty values. |
 | `lib/shell/supabase.ts` | Uses that resolver. Logs only presence and source, never the key. |
 | `hooks/useAirQualityReminder.ts` | On Android, a failed Expo push-token registration keeps the local reminder. iOS still rolls the reminder back. |
-| `components/map/SsfAirQualityScreen.tsx` | The selection callout uses the real compact-panel height and clears the shared alert/model/zoom stack before it is placed above a pin. The day/month menu parent now covers the submenu so Android hit testing matches the visible rows. Empty space uses `box-none`, so map taps still pass through. |
+| `components/map/SsfAirQualityScreen.tsx` | The selection callout uses the real compact-panel height and clears the shared alert/model/zoom stack before it is placed above a pin. It also stays above the timeline when a low pin would push the card into that chrome. The day/month menu parent covers the submenu so Android hit testing matches the visible rows. Empty space uses `box-none`, so map taps still pass through. |
 | `components/map/projection/WindArrowLayer.tsx` | The arrow symbol uses a font stack that includes Arial Unicode, because the Streets default font has no arrow glyph and the symbols were not painting. |
 | `.env.example` | Documents both key variables and the public Mapbox token. No real values. |
 | `README.md` | Documents the preferred publishable key and the anon-key fallback. States that the remote iOS EAS environment was not changed. |

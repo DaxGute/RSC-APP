@@ -73,6 +73,8 @@ const CALLOUT_SCREEN_GUTTER = 12;
  * Callouts placed above a pin must clear this stack on both platforms.
  */
 const MAP_CONTROL_STACK_HEIGHT = 8 + 34 + 6 + 34 + 6 + 65 + 12;
+/** Tab bar (78) plus the timeline chart, tick labels, and hint. */
+const MAP_BOTTOM_CHROME_HEIGHT = 78 + 72 + 48;
 /** Ignore map taps shortly after AqiPanel / callout touch (shared with SsfMap). */
 const PANEL_TOUCH_LOCK_MS = 300;
 /** Day/Month filter dropdown enter/exit animation timings (ms) and slide offsets. */
@@ -702,13 +704,21 @@ export function SsfAirQualityScreen({
     [subDropdownOpacity, subDropdownTranslateX],
   );
 
-  /** Flip the callout below the pin when it would cover the status bar or map controls. */
+  /** Keep the callout off the map controls and off the timeline. */
   const selectedCalloutPlacement = useMemo<'above' | 'below'>(() => {
     if (!selected?.screenPointY) return 'above';
-    const requiredTopSpace = CALLOUT_HEIGHT_ESTIMATE + 24;
+    const needed = CALLOUT_HEIGHT_ESTIMATE + 24;
     const topLimit = insets.top + MAP_CONTROL_STACK_HEIGHT;
-    return selected.screenPointY - requiredTopSpace >= topLimit ? 'above' : 'below';
-  }, [insets.top, selected?.screenPointY]);
+    const bottomLimit = windowHeight - insets.bottom - MAP_BOTTOM_CHROME_HEIGHT;
+    const aboveFits = selected.screenPointY - needed >= topLimit;
+    const belowFits = selected.screenPointY + needed <= bottomLimit;
+    if (aboveFits && belowFits) return 'above';
+    if (aboveFits) return 'above';
+    if (belowFits) return 'below';
+    const spaceAbove = selected.screenPointY - topLimit;
+    const spaceBelow = bottomLimit - selected.screenPointY;
+    return spaceAbove >= spaceBelow ? 'above' : 'below';
+  }, [insets.bottom, insets.top, selected?.screenPointY, windowHeight]);
 
   /** Horizontal shift so the 300px callout card stays within screen gutters. */
   const selectedCalloutShiftX = useMemo(() => {
