@@ -14,7 +14,7 @@ Later screenshots, including the callout and the local notification, are from th
 | Historical scrub | Drag the timeline off NOW | Scrubber moved to 2 a.m. and the panel reported no sensor or grid data for that hour | PASS | `evidence/13-timeline.png` | Empty historical hours are expected |
 | Historical day | The day menu loads a past day | "Hace 3 días" loaded a day timeline ending at 11 p.m. | PASS | `evidence/34-ayer.png` | The first submenu taps missed until the menu's parent was expanded |
 | Historical month | The month menu loads a past month | "Oct '26" loaded, timeline labeled 31 Oct 26, selected point 3.3 Bueno | PASS | `evidence/36-month-picked.png` | A low pin's callout can cover the timeline |
-| Graph and calendar | 7-day bars and a colored month | Rolling 7-day chart, peak avg 57, December 2026 calendar with green and yellow days | PASS | `03-graph.png` | Month paging not tapped |
+| Graph and calendar | 7-day bars and a colored month, including a month change | Rolling 7-day chart, peak avg 57, then the calendar moved from December 2026 to November 2026 | PASS | `03-graph.png`, `evidence/38-graph-prev-month.png` | |
 | Projection model | Wind-informed +5h controls and a surface | Loaded. Banner: 0 matches from 163 samples, recent-trend blend 100%. Hour buttons Now through +5h | PASS | `07-model.png`, `10-model-later.png` | Wind arrows were not obvious in the still. Analog match quality is data, not an Android failure |
 | Education videos | The WebView plays an embedded YouTube video | "Filtro de Aire Casero" played (pause control visible, 0:00 / 5:06) | PASS | `evidence/21-video-playing.png` | |
 | English / Spanish | Toggle updates copy | Alert banner and education body switched to Spanish. Tab labels stay Map / Graph / Education | PASS | `06-spanish.png`, `08-education-scroll.png` | Tab labels are hardcoded in `App.tsx` on both platforms |
@@ -25,7 +25,7 @@ Later screenshots, including the callout and the local notification, are from th
 | Persistence across restart | Session and language survive a process kill | After force-stop, log shows `existing session` and the map reopened in Spanish (`Alerta`, `Hoy`, `AHORA`) | PASS | `evidence/11-relaunch.png` | Reinstall would clear app storage. This check was a process restart |
 | Background / foreground | Map recovers | Home, then the existing task returned to the map with the panel still open | PASS | `evidence/17-foreground.png` | |
 | Network loss | The app stays up when wifi and mobile data are disabled | It stayed open. The projection remained on "Loading recent sensor history…" at 28% and did not crash. An explicit offline error was not shown in that window | PASS | `evidence/19-model-offline.png` | Error copy for a failed fetch was not confirmed |
-| Second screen size | Layout holds on a different device | Only this 1080x2400 emulator | NOT TESTED | | |
+| Second screen size | Layout holds on a smaller phone | At a 720x1280 override, Alerta, Hoy, AHORA, and the tabs stayed inside the screen and the map had painted | PASS | `evidence/39-small-screen.png` | This was a display override on the same emulator, then restored to 1080x2400 |
 
 ## Static checks
 

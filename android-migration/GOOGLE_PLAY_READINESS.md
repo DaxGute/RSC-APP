@@ -9,7 +9,7 @@ Nothing was uploaded or submitted.
 | targetSdk / compileSdk | 36, from the Expo SDK 54 prebuild |
 | minSdk | 24 |
 | Release APK | Built locally. Sideloadable. Signed with the debug keystore |
-| Android App Bundle | Built locally and not submitted. `android\app\build\outputs\bundle\release\app-release.aab` (68,317,803 bytes, SHA-256 `9DF370F3A0249D2DD60BB28EAA7BE75DCE939A1DEF8886D5E02B76615A9DC6AA`). Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab`. Same debug signing as the APK, so Play will not accept it as an upload |
+| Android App Bundle | Rebuilt locally to match the latest APK and not submitted. `android\app\build\outputs\bundle\release\app-release.aab` (68,317,928 bytes, SHA-256 `AA6B5D2495FB8383A4A16024DA92AE12C4E4949DAA01E9FEFD9DDCCC7DD28684`). Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab`. Same debug signing as the APK, so Play will not accept it as an upload |
 | Upload keystore | Missing. Play requires a key that is not the debug keystore, plus Play App Signing |
 | Play Console app | Not created from this machine |
 | Service account for `eas submit` | Missing. `eas.json` `submit.production` is empty |
