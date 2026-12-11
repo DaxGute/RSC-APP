@@ -39,13 +39,7 @@ See `GOOGLE_PLAY_READINESS.md`. Nothing has been submitted.
 
 ## GitHub push
 
-- Priority: high for recoverability
-- Difficulty: low
-- Human effort: a few minutes after signing in
-- Blocks Google Play: no
-- Credentials: a GitHub account that can push to `DaxGute/RSC-APP`
-
-Sign in with GitHub Desktop, then from this repo run `git push -u origin android-port` with GitHub Desktop's git. Do not force-push. Non-interactive attempts stop with "could not read Username".
+Done. `android-port` tracks `origin/android-port` on `https://github.com/DaxGute/RSC-APP.git`. Do not force-push.
 
 ## Wind-arrow pulse
 

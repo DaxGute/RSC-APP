@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. The current release APK no longer requests device location. Mapbox still draws the live map. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the within-hour arrow pulse.
+`android-port` is on GitHub. The current release APK no longer requests device location, and Mapbox still draws the live map. Remaining gaps are Firebase push, Play signing, an iOS runtime check, and the within-hour arrow pulse.
 
 ## Baseline
 
@@ -49,7 +49,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 - `sdkmanager` semicolon ids were split by the new `android` CLI. Packages were installed as `platforms/android-36` and similar slash ids.
 - Ninja failed on a Gradle cache path longer than 260 characters. `GRADLE_USER_HOME=C:\g` fixed it.
-- `git push` does not complete. With prompts disabled it asks for a GitHub username. With the credential manager enabled it waits and never opens a connection to GitHub. Local commits are intact.
+- Earlier `git push` attempts stopped because Git could not prompt for a username. A later push of `android-port` succeeded. The branch tracks `origin/android-port`.
 - Forecast wind arrows paint, then stay still. Feature updates, a new source id, and a style-expression band were each installed and compared. None of them changed the arrow pixels, so those experiments were removed and the previous APK was restored.
 - An Android-only `MarkerView` band (wave above 0.55, at most 36 arrows) was built and installed. Frames two seconds apart, `evidence/69-pulse-a.png` and `evidence/70-pulse-b.png`, were byte-identical (`4B7A67D3C1790933BC210533C15D5C6A4C32A292AAECA5BAD087184952452F3A`). The source change was reverted.
 - Mapbox's Android library added fine and coarse location. The app does not read device location. `plugins/withAndroidBuild.js` now removes both permissions at manifest merge. The rebuilt APK still showed sensors and the heatmap (`evidence/71-no-location.png`). The same anonymous session stayed signed in.
@@ -62,4 +62,4 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 ## Next recommended action
 
-Sign in to GitHub in GitHub Desktop or Git Credential Manager, then from this repo run `git push -u origin android-port`. The local `android-port` branch has not been pushed.
+Add Firebase and an Expo access token when remote Android push is needed. Play publication still needs an upload keystore. The within-hour wind pulse still does not repaint on Android.
