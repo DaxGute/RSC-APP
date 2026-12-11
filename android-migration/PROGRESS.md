@@ -2,7 +2,7 @@
 
 ## Current task
 
-Push is blocked on GitHub authentication. The Spanish callout title now wraps onto two lines. Remaining gaps are Firebase push, Play signing, and an iOS runtime check.
+Push is blocked on GitHub authentication. The local Moderado reminder now saves, survives a restart, and stays on the map when a cold start has no network. Remaining gaps are Firebase push, Play signing, and an iOS runtime check.
 
 ## Baseline
 
@@ -20,6 +20,7 @@ Push is blocked on GitHub authentication. The Spanish callout title now wraps on
 - `npm ci`, prebuild, and `assembleRelease` succeeded after setting `GRADLE_USER_HOME=C:\g`.
 - First release APK launched with Metro stopped. Embedded bundle: `assets/index.android.bundle`.
 - Map selection, timeline scrub to 2 a.m., YouTube WebView, local reminder without FCM, backgrounding, and an offline projection load were exercised. See `TEST_RESULTS.md`.
+- The reminder modal saved Moderado on the device. It was still there after force-stop. A cold start with the radios off kept the reminder pin and omitted live sensors; turning the network back on restored them.
 - Screen recording (not in Git, about 10.9 MB): `android-migration/evidence/rsc-tour.mp4`.
 - `bundleRelease` succeeded and was rebuilt to match the latest APK. The AAB is debug-signed and was not uploaded. Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.aab` (68,318,414 bytes, SHA-256 `6643656B5E768E9F9ABE4CFEE558A9DF0303316C5DF8E4F81E07DC35FA373F74`).
 - Supabase publishable key is preferred and the legacy anon variable remains the fallback. Five unit tests passed. A live read succeeded with `@supabase/supabase-js` 2.103.0.
