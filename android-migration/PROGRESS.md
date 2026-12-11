@@ -71,6 +71,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - A cold start still logs a publishable Supabase key and an existing session. Firebase still has no default options. The saved log redacts the user id. The map is on Hoy.
 - `evidence/rsc-now.mp4` records that same APK moving from the map to the graph, to education, and back to the map.
 - Hardware back from the graph tab leaves to the launcher. Reopening returns to the map.
+- On Hace 7 días, 10 p.m. still has active sensor dots and 8 p.m. is an empty hour. The stale-sensor note was not shown. The map is back on Hoy.
 
 ## External blockers
 
