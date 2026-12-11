@@ -82,6 +82,8 @@ Output:
 
 `C:\Users\DaxGute\Desktop\RSC-APP\android\app\build\outputs\apk\release\app-release.apk`
 
+The verified file is 115,948,793 bytes, SHA-256 `BBF2BCFE6EE254EFCF6623A9223195E063220E564FE208CCA9B33E33C0EA4538`. A copy is also at `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.apk`.
+
 The release build type is currently signed with the debug keystore so the APK can be sideloaded. That keystore is not a Play upload key. See `GOOGLE_PLAY_READINESS.md`.
 
 Native ABIs in the APK are `arm64-v8a` (phones) and `x86_64` (this emulator). Gradle heap is 2048m and workers are capped at 2.
