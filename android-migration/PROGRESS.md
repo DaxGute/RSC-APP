@@ -60,6 +60,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Citation 1 reaches a ScienceDirect article URL in Chrome. The emulator was not given a Google account. The publisher's bot check blocked the article text.
 - The education privacy link opens the GitHub `PRIVACY.md` page, including the June 2026 policy title and introduction.
 - With no selection, Alerta shows the map-pick banner. Cancelling it returns to the normal map and does not save a reminder.
+- Revoking notification permission and choosing a reminder band shows the Android system prompt. Don't allow was tapped, and the permission was granted again. No reminder was saved.
 
 ## External blockers
 
