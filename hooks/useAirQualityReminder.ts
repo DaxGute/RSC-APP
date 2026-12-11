@@ -264,6 +264,13 @@ export function useAirQualityReminder(
       try {
         await writeAlertToSupabase(lat, lon, categoryIndex, Math.round(cooldownMinutes));
       } catch (e) {
+        // Android cannot mint an Expo push token until FCM credentials exist.
+        // Keep the on-device reminder so local notifications still work.
+        // iOS still rolls back, matching the previous server-push requirement.
+        if (Platform.OS === 'android') {
+          console.error('Remote push registration failed; local reminder kept', e);
+          return;
+        }
         console.error('SAVE FAILED:', e);
         setReminderState(null);
         await persist(null);
