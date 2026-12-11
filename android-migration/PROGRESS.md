@@ -66,6 +66,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Graph sections 4 and 5 render on Android: the 2016–2025 AQI line and the five industry-impact bars. The map tab is in front again.
 - `android-migration/scripts/android-smoke.ps1` passed again on the installed release APK.
 - An empty hour on Hace 7 días shows the Datos insuficientes card. The map is back on Hoy.
+- The reminder modal shows the 30m through 24h cooldown chips, with 1h selected. The leftover reminder was cleared, and the map callout was closed.
 
 ## External blockers
 
