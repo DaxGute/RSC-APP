@@ -62,6 +62,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - With no selection, Alerta shows the map-pick banner. Cancelling it returns to the normal map and does not save a reminder.
 - Revoking notification permission and choosing a reminder band shows the Android system prompt. Don't allow was tapped, and the permission was granted again. No reminder was saved.
 - A later timeline scrub to 2 a.m. showed a live estimate of 28.5 Moderado. `npm test` and `tsc --noEmit` passed again on this branch.
+- January 2019 still loads from the month menu, with a daily chart and sensor dots. The language was switched to English during that check and then restored to Spanish. The map is back on Hoy.
 
 ## External blockers
 
