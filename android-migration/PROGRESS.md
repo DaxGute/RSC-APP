@@ -65,6 +65,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - January 2019 still loads from the month menu, with a daily chart and sensor dots. The language was switched to English during that check and then restored to Spanish. The map is back on Hoy.
 - Graph sections 4 and 5 render on Android: the 2016–2025 AQI line and the five industry-impact bars. The map tab is in front again.
 - `android-migration/scripts/android-smoke.ps1` passed again on the installed release APK.
+- An empty hour on Hace 7 días shows the Datos insuficientes card. The map is back on Hoy.
 
 ## External blockers
 
