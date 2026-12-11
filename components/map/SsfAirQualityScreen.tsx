@@ -1289,10 +1289,12 @@ export function SsfAirQualityScreen({
               styles.calendarBtnWrap,
               {
                 top: Math.max(insets.top, 6),
+                left: 0,
                 right: Math.max(insets.right + 8, 8),
+                bottom: 0,
               },
             ]}
-            pointerEvents={isSelectingAlertLocation ? 'none' : 'auto'}
+            pointerEvents={isSelectingAlertLocation ? 'none' : 'box-none'}
           >
             {timelineLoading || monthRowsLoading || dayPastRowsLoading ? (
               <ActivityIndicator size="small" color="#475569" style={styles.calendarSpinner} />
@@ -1621,8 +1623,8 @@ const styles = StyleSheet.create({
   },
   calendarBtnWrap: {
     position: 'absolute',
-    right: 10,
     zIndex: 31,
+    alignItems: 'flex-end',
     backgroundColor: 'transparent',
   },
   calendarSpinner: {

@@ -30,8 +30,8 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 
 - Repo path: `C:\Users\DaxGute\Desktop\RSC-APP\android\app\build\outputs\apk\release\app-release.apk`
 - Desktop copy: `C:\Users\DaxGute\Desktop\Rise-AQI-1.5.4-android.apk`
-- Size: 115948665 bytes
-- SHA-256: `D792F18F760F592680BD5C1E014C92905C6009E119686703C441B6846F899643`
+- Size: 115948681 bytes
+- SHA-256: `78B58945BD1A0CA0F228B2BB9CA856D847C1A3B126652157B469B4AF38BA9A22`
 - Variant: `assembleRelease`, ABIs `arm64-v8a` and `x86_64`, debug-keystore signature, embedded `assets/index.android.bundle`
 
 `npx tsc --noEmit` passed. `npm test` passed (5 tests).

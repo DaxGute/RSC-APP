@@ -37,30 +37,17 @@ See `GOOGLE_PLAY_READINESS.md`. Nothing has been submitted.
 - Blocks Google Play: no
 - This Windows machine cannot run the iOS simulator or Xcode.
 
-## Notification save UI test on the rebuilt APK
-
-- Priority: medium
-- Difficulty: low
-- Human effort: 10 minutes
-- The rebuilt APK includes the fallback and relaunched successfully. Setting a threshold and confirming the local reminder is kept was not clicked through.
-
-## YouTube stream start
-
-- Priority: low
-- Difficulty: low
-- The education WebView loads the YouTube player chrome. Tapping the red play button to start the stream was not done.
-
 ## Callout title ellipsis
 
 - Priority: low
 - Difficulty: low
 - The panel now drops below the pin when it would cover the map controls (`evidence/24-callout-below.png`). The Spanish title still uses one line inside the 300px card, so it ellipsizes. Values and the nearest-sensor cards are readable.
 
-## Historical scrub, sensor callout, and restart
+## Low-pin callout vs timeline
 
-- Priority: medium
+- Priority: low
 - Difficulty: low
-- The live map, timeline, graph calendar, and language toggle were exercised. A full drag across historical hours, a sensor callout, background/foreground, and a force-stop restart were not captured as separate evidence files.
+- Day and month menus now receive taps (`evidence/34-ayer.png`, `evidence/36-month-picked.png`). A selection near the bottom of the map can still draw the callout over the timeline.
 
 ## Production test user
 
