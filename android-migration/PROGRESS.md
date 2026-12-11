@@ -70,6 +70,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - The reminder modal shows the 30m through 24h cooldown chips, with 1h selected. The leftover reminder was cleared, and the map callout was closed.
 - A cold start still logs a publishable Supabase key and an existing session. Firebase still has no default options. The saved log redacts the user id. The map is on Hoy.
 - `evidence/rsc-now.mp4` records that same APK moving from the map to the graph, to education, and back to the map.
+- Hardware back from the graph tab leaves to the launcher. Reopening returns to the map.
 
 ## External blockers
 
