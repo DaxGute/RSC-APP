@@ -58,6 +58,7 @@ Final release APK, including the local-reminder fallback. Reinstalled on `rsc_ph
 - Live-map zoom in reaches street names such as Forbes Blvd, and zoom out returns to the airport view. Zooming out from the default frame does not widen past the South San Francisco bounds. Citation 1 opens Chrome.
 - The graph's yearly PM2.5 chart rendered January through December. The December calendar legend showed 7 good days and 2 moderate days.
 - Citation 1 reaches a ScienceDirect article URL in Chrome. The emulator was not given a Google account. The publisher's bot check blocked the article text.
+- The education privacy link opens the GitHub `PRIVACY.md` page, including the June 2026 policy title and introduction.
 
 ## External blockers
 
