@@ -3,12 +3,16 @@
  * Also exports top-left map chrome (Alert, zoom) shared with model projection.
  */
 import { Ionicons } from '@expo/vector-icons';
-import { forwardRef, useImperativeHandle } from 'react';
+import { forwardRef, useImperativeHandle, useState } from 'react';
 import { NativeModules, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppLanguage } from '../../contexts/LanguageProvider';
 import { mapScreenContent } from '../../lib/map/mapScreenContent';
+import {
+  GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT,
+  GLOBAL_LANGUAGE_SWITCH_TOP_GAP,
+} from '../shell/GlobalLanguageSwitch';
 import type { SsfMapHandle, SsfMapProps } from './SsfMapMapbox';
 
 export type { MapSelectDetail, SsfMapHandle, SsfMapProps } from './SsfMapMapbox';
@@ -55,6 +59,9 @@ export type MapScaleActionsProps = {
   overlayTop?: number;
 };
 
+/** Alert pill matches the language toggle. Zoom is that same pill turned on its side. */
+const ALERT_PILL_HEIGHT = GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT;
+
 /** Alert and zoom controls overlaid on SsfMap / model projection maps. */
 export function MapScaleActions({
   onNotificationPress,
@@ -67,9 +74,13 @@ export function MapScaleActions({
   const { language } = useAppLanguage();
   const content = mapScreenContent[language];
   const insets = useSafeAreaInsets();
+  const [alertBox, setAlertBox] = useState<{ width: number; height: number } | null>(null);
   const showZoom = onZoomIn != null && onZoomOut != null;
   const showActions = onNotificationPress != null || showZoom;
   if (!showActions) return null;
+
+  const zoomWidth = alertBox?.height ?? ALERT_PILL_HEIGHT;
+  const zoomHeight = alertBox?.width ?? ALERT_PILL_HEIGHT * 2;
 
   return (
     <View
@@ -77,7 +88,7 @@ export function MapScaleActions({
       style={[
         scaleStyles.wrap,
         {
-          top: overlayTop ?? Math.max(insets.top, 6) + 8,
+          top: overlayTop ?? insets.top + GLOBAL_LANGUAGE_SWITCH_TOP_GAP,
           left: 8,
         },
       ]}
@@ -85,45 +96,53 @@ export function MapScaleActions({
       {onNotificationPress ? (
         <Pressable
           onPress={onNotificationPress}
+          onLayout={(event) => {
+            const { width, height } = event.nativeEvent.layout;
+            setAlertBox((prev) =>
+              prev && prev.width === width && prev.height === height ? prev : { width, height },
+            );
+          }}
           style={({ pressed }) => [scaleStyles.actionBtn, pressed && scaleStyles.actionBtnPressed]}
           accessibilityRole="button"
           accessibilityLabel={content.mapAlertButtonA11y}
         >
-          <Ionicons name="notifications-outline" size={16} color="#1f2937" />
+          <Ionicons name="notifications-outline" size={18} color="#1f2937" />
           <Text style={scaleStyles.actionLabel} numberOfLines={1}>
             {content.mapAlertButton}
           </Text>
         </Pressable>
       ) : null}
       {showZoom ? (
-        <View style={scaleStyles.zoomPill}>
-          <Pressable
-            onPress={onZoomIn}
-            disabled={!canZoomIn}
-            style={({ pressed }) => [
-              scaleStyles.zoomPillHalf,
-              !canZoomIn && scaleStyles.zoomPillHalfDisabled,
-              pressed && canZoomIn && scaleStyles.zoomPillHalfPressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={content.zoomInA11y}
-          >
-            <Ionicons name="add" size={16} color={canZoomIn ? '#1f2937' : '#94a3b8'} />
-          </Pressable>
-          <View style={scaleStyles.zoomPillDivider} />
-          <Pressable
-            onPress={onZoomOut}
-            disabled={!canZoomOut}
-            style={({ pressed }) => [
-              scaleStyles.zoomPillHalf,
-              !canZoomOut && scaleStyles.zoomPillHalfDisabled,
-              pressed && canZoomOut && scaleStyles.zoomPillHalfPressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={content.zoomOutA11y}
-          >
-            <Ionicons name="remove" size={16} color={canZoomOut ? '#1f2937' : '#94a3b8'} />
-          </Pressable>
+        <View style={[scaleStyles.zoomShadow, { width: zoomWidth, height: zoomHeight }]}>
+          <View style={scaleStyles.zoomClip}>
+            <Pressable
+              onPress={onZoomIn}
+              disabled={!canZoomIn}
+              style={({ pressed }) => [
+                scaleStyles.zoomPillHalf,
+                !canZoomIn && scaleStyles.zoomPillHalfDisabled,
+                pressed && canZoomIn && scaleStyles.zoomPillHalfPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={content.zoomInA11y}
+            >
+              <Ionicons name="add" size={18} color={canZoomIn ? '#1f2937' : '#94a3b8'} />
+            </Pressable>
+            <View style={scaleStyles.zoomPillDivider} />
+            <Pressable
+              onPress={onZoomOut}
+              disabled={!canZoomOut}
+              style={({ pressed }) => [
+                scaleStyles.zoomPillHalf,
+                !canZoomOut && scaleStyles.zoomPillHalfDisabled,
+                pressed && canZoomOut && scaleStyles.zoomPillHalfPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={content.zoomOutA11y}
+            >
+              <Ionicons name="remove" size={18} color={canZoomOut ? '#1f2937' : '#94a3b8'} />
+            </Pressable>
+          </View>
         </View>
       ) : null}
     </View>
@@ -153,23 +172,20 @@ const fallbackStyles = StyleSheet.create({
   },
 });
 
-const ACTION_PILL_MIN_WIDTH = 72;
-const ZOOM_PILL_WIDTH = ACTION_PILL_MIN_WIDTH / 2;
-
 const scaleStyles = StyleSheet.create({
   wrap: {
     position: 'absolute',
     zIndex: 12,
     gap: 6,
-    minWidth: ACTION_PILL_MIN_WIDTH,
+    alignItems: 'flex-start',
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    minHeight: 34,
-    paddingHorizontal: 8,
+    gap: 6,
+    height: ALERT_PILL_HEIGHT,
+    paddingHorizontal: 12,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.94)',
     borderWidth: 1,
@@ -185,14 +201,13 @@ const scaleStyles = StyleSheet.create({
     transform: [{ translateY: 0.5 }],
   },
   actionLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     letterSpacing: 0.15,
     color: '#334155',
   },
-  zoomPill: {
+  zoomShadow: {
     alignSelf: 'flex-start',
-    width: ZOOM_PILL_WIDTH,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.94)',
     borderWidth: 1,
@@ -202,10 +217,14 @@ const scaleStyles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
+  },
+  zoomClip: {
+    flex: 1,
+    borderRadius: 999,
     overflow: 'hidden',
   },
   zoomPillHalf: {
-    minHeight: 32,
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,22 +1,16 @@
 /**
  * Map tab orchestrator (rendered from App.tsx).
  *
- * Owns UI state that useSsfAirQuality does not: map selection, Day/Month time-filter
- * menus, bottom scrub chart data, alert-location picking, and insufficient-data overlay.
+ * Owns UI state that useSsfAirQuality does not: map selection, Day/Month time filter,
+ * bottom scrub chart data, alert-location picking, and insufficient-data overlay.
  * Live vs historical map snapshots still come from the parent hook via timelineIndex /
  * selectRecordedTime.
  */
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Animated,
-  Easing,
-  Platform,
-  Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -40,15 +34,17 @@ import {
   type DaySensorCatalogEntry,
 } from '../../lib/map/daySensorCatalog';
 import type { MapSensorMarker, SensorPoint } from '../../lib/map/sensorTypes';
-import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../shell/GlobalLanguageSwitch';
+import {
+  GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT,
+  GLOBAL_LANGUAGE_SWITCH_TOP_GAP,
+} from '../shell/GlobalLanguageSwitch';
 import { AlertLocationSelectionBanner } from './panel/AlertLocationSelectionBanner';
 import { AqiPanel } from './panel/AqiPanel';
+import { MAP_DATE_FILTER_BAR_HEIGHT, MapTimeFilterBar } from './MapTimeFilterBar';
 import { MapScaleActions, SsfMap, type SsfMapHandle } from './SsfMap';
-import { TimeRangeModule } from './TimeRangeModule';
+import { TIME_RANGE_GRAPH_BOTTOM_INSET, TimeRangeModule } from './TimeRangeModule';
 import { useAppLanguage } from '../../contexts/LanguageProvider';
 import {
-  displayDayFilterLabel,
-  displayMonthFilterLabel,
   formatMapScrubMonthDate,
   mapScreenContent,
   monthAbbrForChart,
@@ -59,50 +55,40 @@ import {
   generateRolling24hHourlySlotIsos,
 } from '../../lib/map/mapTimelineHourly';
 
-/** Earliest month listed in the Month submenu (Jan 2019). */
+/** Earliest month listed in the month strip (Jan 2019). */
 const FILTER_MIN_YEAR = 2019;
-/** Bottom inset so TimeRangeModule clears the root tab bar. */
-const BOTTOM_TAB_BAR_RESERVE = 6;
+/** The scrub chart sits directly on the date bar. */
+const DATE_FILTER_BAR_GAP = 0;
+/** How far the date bar's fill continues under the tab bar's rounded top corners. */
+const DATE_BAR_CORNER_EXTENSION = 16;
+/** Equal side inset so the scrub chart sits centered on the bottom of the map. */
+const TIME_SLIDER_SIDE_INSET = 20;
 /** AqiPanel callout sizing for above/below placement and horizontal shift clamping. */
 const CALLOUT_WIDTH = 300;
 /** Compact panel: title, PM2.5 value, and the two sensor cards. 210px was too short and still covered the controls. */
 const CALLOUT_HEIGHT_ESTIMATE = 620;
 const CALLOUT_SCREEN_GUTTER = 12;
 /**
- * Left map controls (alert, zoom) measured from `MapScaleActions`:
- * 8px below the status inset, one 34px pill, a 6px gap, and a 65px zoom pill.
- * Callouts placed above a pin must clear this stack on both platforms.
+ * Left map controls measured from `MapScaleActions`:
+ * language-toggle top gap, a matching alert pill, a 6px gap, and a zoom pill
+ * as tall as the alert pill is wide. Callouts above a pin must clear this stack.
  */
-const MAP_CONTROL_STACK_HEIGHT = 8 + 34 + 6 + 65 + 12;
-/** Tab bar (78) plus the timeline chart, tick labels, and hint. */
-const MAP_BOTTOM_CHROME_HEIGHT = 78 + 72 + 48;
+const MAP_CONTROL_STACK_HEIGHT =
+  GLOBAL_LANGUAGE_SWITCH_TOP_GAP + GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT + 6 + 100 + 12;
+/** Tab bar (62) plus the timeline chart, tick labels, hint, and the date bar. */
+const MAP_BOTTOM_CHROME_HEIGHT =
+  62 + 72 + 48 + MAP_DATE_FILTER_BAR_HEIGHT + DATE_FILTER_BAR_GAP - TIME_RANGE_GRAPH_BOTTOM_INSET;
 /** Ignore map taps shortly after AqiPanel / callout touch (shared with SsfMap). */
 const PANEL_TOUCH_LOCK_MS = 300;
-/** Day/Month filter dropdown enter/exit animation timings (ms) and slide offsets. */
-const TIME_FILTER_MAIN_IN_MS = 200;
-const TIME_FILTER_SUB_IN_MS = 220;
-const TIME_FILTER_SUB_OUT_MS = 170;
-const TIME_FILTER_MAIN_OUT_MS = 190;
-const TIME_FILTER_MAIN_ENTER_OFFSET_Y = -10;
-/** Submenu sits left of Day/Month; slide in from the right (+x) and exit back that way. */
-const TIME_FILTER_SUB_SLIDE_OFFSET_X = 16;
-const TIME_FILTER_SUB_SWITCH_OUT_MS = 140;
-const TIME_FILTER_SUB_SWITCH_IN_MS = 190;
-const TIME_FILTER_DROPDOWN_ITEM_HEIGHT = 34;
-const TIME_FILTER_SUBMENU_VIEWPORT_HEIGHT = 220;
-const TIME_FILTER_SUBMENU_CONTENT_PADDING = 4;
-
-/** Centers the selected Day/Month preset in the scrollable submenu viewport. */
-function scrollOffsetForSubmenuIndex(index: number, itemCount: number): number {
-  if (index < 0 || itemCount <= 0) return 0;
-  const padding = TIME_FILTER_SUBMENU_CONTENT_PADDING;
-  const viewport = TIME_FILTER_SUBMENU_VIEWPORT_HEIGHT;
-  const itemStride = TIME_FILTER_DROPDOWN_ITEM_HEIGHT;
-  const contentHeight = padding * 2 + itemCount * itemStride;
-  const maxScroll = Math.max(0, contentHeight - viewport);
-  const itemTop = padding + index * itemStride;
-  const centered = itemTop - (viewport - itemStride) / 2;
-  return Math.min(Math.max(0, centered), maxScroll);
+/** Fixed pane inset in App.tsx. The real tab bar grows with the home indicator. */
+const ROOT_TAB_BAR_RESERVED_HEIGHT = 62;
+/**
+ * Extra lift so the date bar clears the tab bar when the home indicator makes
+ * that bar taller than the reserved pane inset.
+ */
+function tabBarOverlap(bottomInset: number): number {
+  const tabBarHeight = 8 + 6 + 22 + 6 + Math.max(bottomInset, 10);
+  return Math.max(0, tabBarHeight - ROOT_TAB_BAR_RESERVED_HEIGHT);
 }
 
 /** Month chart buckets: use stored AQI or derive from PM2.5 when needed. */
@@ -271,10 +257,7 @@ export function SsfAirQualityScreen({
     sensorSource?: string;
     staleSensorReading?: { time: string; pm25: number } | null;
   } | null>(null);
-  const [timeFilterMenuOpen, setTimeFilterMenuOpen] = useState(false);
   const [timeFilterMode, setTimeFilterMode] = useState<'Day' | 'Month'>('Day');
-  const [dayMenuOpen, setDayMenuOpen] = useState(false);
-  const [monthMenuOpen, setMonthMenuOpen] = useState(false);
   const [selectedDayLabel, setSelectedDayLabel] = useState('Today');
   const [selectedMonthLabel, setSelectedMonthLabel] = useState('This Month');
   const [calendarRows, setCalendarRows] = useState<DailySensorAqiRow[]>([]);
@@ -290,6 +273,7 @@ export function SsfAirQualityScreen({
   // render a blank map + overlay without touching the live timeline state.
   const [pendingNoDataBucketTime, setPendingNoDataBucketTime] = useState<string | null>(null);
   const dayLoadGenRef = useRef(0);
+  const monthLoadGenRef = useRef(0);
   const mapRef = useRef<SsfMapHandle>(null);
   const lastPanelTouchMsRef = useRef(0);
   const [mapZoomState, setMapZoomState] = useState({ canZoomIn: true, canZoomOut: true });
@@ -298,24 +282,6 @@ export function SsfAirQualityScreen({
   const [isSelectingAlertLocation, setIsSelectingAlertLocation] = useState(false);
   const pendingOpenReminderRef = useRef(false);
   const isSelectingAlertLocationRef = useRef(false);
-
-  const mainDropdownOpacity = useRef(new Animated.Value(0)).current;
-  const mainDropdownTranslateY = useRef(new Animated.Value(0)).current;
-  const subDropdownOpacity = useRef(new Animated.Value(0)).current;
-  const subDropdownTranslateX = useRef(new Animated.Value(0)).current;
-  const daySubmenuScrollRef = useRef<ScrollView | null>(null);
-  const monthSubmenuScrollRef = useRef<ScrollView | null>(null);
-  const timeFilterRunningAnimRef = useRef<Animated.CompositeAnimation | null>(null);
-  const timeFilterCloseTokenRef = useRef(0);
-  const timeFilterSwitchTokenRef = useRef(0);
-  const dayMenuOpenRef = useRef(dayMenuOpen);
-  const monthMenuOpenRef = useRef(monthMenuOpen);
-  const timeFilterMenuOpenRef = useRef(timeFilterMenuOpen);
-  const closeTimeFilterMenuRef = useRef<(afterClose?: () => void) => void>(() => {});
-  dayMenuOpenRef.current = dayMenuOpen;
-  monthMenuOpenRef.current = monthMenuOpen;
-  timeFilterMenuOpenRef.current = timeFilterMenuOpen;
-  const prevTimeFilterMenuOpenRef = useRef(false);
 
   const mapRegion = useMemo(() => regionFromSensorData(sensors, kriging), [sensors, kriging]);
   const selectedTimeIsoForUi = useMemo(
@@ -412,7 +378,7 @@ export function SsfAirQualityScreen({
     [daySensorCatalog],
   );
 
-  /** Updates selected pin + sensor metadata; closes time filter menu if open. */
+  /** Updates selected pin + sensor metadata from a map tap. */
   const applyMapSelection = useCallback(
     (
       lat: number,
@@ -425,9 +391,6 @@ export function SsfAirQualityScreen({
         sensorName?: string | null;
       },
     ) => {
-      if (timeFilterMenuOpenRef.current) {
-        closeTimeFilterMenuRef.current();
-      }
       const isSensorTap = detail.sensorIndex != null;
       const matchedSensor = isSensorTap
         ? activeSensorsAtScrubTime.find(
@@ -536,18 +499,12 @@ export function SsfAirQualityScreen({
     }
 
     if (selected != null) {
-      if (timeFilterMenuOpenRef.current) {
-        closeTimeFilterMenuRef.current();
-      }
       mapRef.current?.focusCoordinate(selected.lat, selected.lon);
       selectNotificationCoordinate(selected.lat, selected.lon);
       requestOpenNotificationSettings();
       return;
     }
 
-    if (timeFilterMenuOpenRef.current) {
-      closeTimeFilterMenuRef.current();
-    }
     setIsSelectingAlertLocation(true);
   }, [reminder, requestOpenNotificationSettings, selectNotificationCoordinate, selected]);
 
@@ -557,132 +514,13 @@ export function SsfAirQualityScreen({
     openNotificationSettings();
   }, [openNotificationSettings, selected]);
 
-  /** Animated close: submenu slides out first when Day/Month list was visible. */
-  const closeTimeFilterMenu = useCallback(
-    (afterClose?: () => void) => {
-      timeFilterRunningAnimRef.current?.stop();
-      timeFilterSwitchTokenRef.current += 1;
-      const closeToken = (timeFilterCloseTokenRef.current += 1);
-      const hasSub = dayMenuOpenRef.current || monthMenuOpenRef.current;
-      const easingIn = Easing.in(Easing.cubic);
-
-      const subOut = Animated.parallel([
-        Animated.timing(subDropdownOpacity, {
-          toValue: 0,
-          duration: TIME_FILTER_SUB_OUT_MS,
-          easing: easingIn,
-          useNativeDriver: true,
-        }),
-        Animated.timing(subDropdownTranslateX, {
-          toValue: TIME_FILTER_SUB_SLIDE_OFFSET_X,
-          duration: TIME_FILTER_SUB_OUT_MS,
-          easing: easingIn,
-          useNativeDriver: true,
-        }),
-      ]);
-      const mainOut = Animated.parallel([
-        Animated.timing(mainDropdownOpacity, {
-          toValue: 0,
-          duration: TIME_FILTER_MAIN_OUT_MS,
-          easing: easingIn,
-          useNativeDriver: true,
-        }),
-        Animated.timing(mainDropdownTranslateY, {
-          toValue: TIME_FILTER_MAIN_ENTER_OFFSET_Y,
-          duration: TIME_FILTER_MAIN_OUT_MS,
-          easing: easingIn,
-          useNativeDriver: true,
-        }),
-      ]);
-
-      const closeAnim = hasSub ? Animated.sequence([subOut, mainOut]) : mainOut;
-      timeFilterRunningAnimRef.current = closeAnim;
-      closeAnim.start(({ finished }) => {
-        if (!finished || closeToken !== timeFilterCloseTokenRef.current) return;
-        if (timeFilterRunningAnimRef.current === closeAnim) timeFilterRunningAnimRef.current = null;
-        setTimeFilterMenuOpen(false);
-        setDayMenuOpen(false);
-        setMonthMenuOpen(false);
-        afterClose?.();
-      });
-    },
-    [mainDropdownOpacity, mainDropdownTranslateY, subDropdownOpacity, subDropdownTranslateX],
-  );
-  closeTimeFilterMenuRef.current = closeTimeFilterMenu;
-
-  const dismissTimeFilterIfOpen = useCallback(() => {
-    if (timeFilterMenuOpenRef.current) {
-      closeTimeFilterMenuRef.current();
-    }
-  }, []);
-
-  /** Cross-fade Day ↔ Month submenus without closing the main dropdown. */
-  const switchInnerTimeFilterSubmenu = useCallback(
-    (apply: () => void) => {
-      timeFilterRunningAnimRef.current?.stop();
-      const switchToken = (timeFilterSwitchTokenRef.current += 1);
-      const easingIn = Easing.in(Easing.cubic);
-      const easingOut = Easing.out(Easing.cubic);
-
-      const subOut = Animated.parallel([
-        Animated.timing(subDropdownOpacity, {
-          toValue: 0,
-          duration: TIME_FILTER_SUB_SWITCH_OUT_MS,
-          easing: easingIn,
-          useNativeDriver: true,
-        }),
-        Animated.timing(subDropdownTranslateX, {
-          toValue: TIME_FILTER_SUB_SLIDE_OFFSET_X,
-          duration: TIME_FILTER_SUB_SWITCH_OUT_MS,
-          easing: easingIn,
-          useNativeDriver: true,
-        }),
-      ]);
-
-      subOut.start(({ finished }) => {
-        if (!finished || switchToken !== timeFilterSwitchTokenRef.current) return;
-        if (timeFilterRunningAnimRef.current === subOut) timeFilterRunningAnimRef.current = null;
-        const runSwapAndIn = () => {
-          if (switchToken !== timeFilterSwitchTokenRef.current) return;
-          apply();
-          subDropdownOpacity.setValue(0);
-          subDropdownTranslateX.setValue(TIME_FILTER_SUB_SLIDE_OFFSET_X);
-
-          const subIn = Animated.parallel([
-            Animated.timing(subDropdownOpacity, {
-              toValue: 1,
-              duration: TIME_FILTER_SUB_SWITCH_IN_MS,
-              easing: easingOut,
-              useNativeDriver: true,
-            }),
-            Animated.timing(subDropdownTranslateX, {
-              toValue: 0,
-              duration: TIME_FILTER_SUB_SWITCH_IN_MS,
-              easing: easingOut,
-              useNativeDriver: true,
-            }),
-          ]);
-          timeFilterRunningAnimRef.current = subIn;
-          subIn.start(({ finished: fin }) => {
-            if (!fin || switchToken !== timeFilterSwitchTokenRef.current) return;
-            if (timeFilterRunningAnimRef.current === subIn) timeFilterRunningAnimRef.current = null;
-          });
-        };
-        requestAnimationFrame(() => {
-          requestAnimationFrame(runSwapAndIn);
-        });
-      });
-      timeFilterRunningAnimRef.current = subOut;
-    },
-    [subDropdownOpacity, subDropdownTranslateX],
-  );
-
   /** Keep the callout off the map controls and off the timeline. */
   const selectedCalloutPlacement = useMemo<'above' | 'below'>(() => {
     if (!selected?.screenPointY) return 'above';
     const needed = CALLOUT_HEIGHT_ESTIMATE + 24;
     const topLimit = insets.top + MAP_CONTROL_STACK_HEIGHT;
-    const bottomLimit = windowHeight - insets.bottom - MAP_BOTTOM_CHROME_HEIGHT;
+    const bottomLimit =
+      windowHeight - insets.bottom - MAP_BOTTOM_CHROME_HEIGHT - tabBarOverlap(insets.bottom);
     const aboveFits = selected.screenPointY - needed >= topLimit;
     const belowFits = selected.screenPointY + needed <= bottomLimit;
     if (aboveFits && belowFits) return 'above';
@@ -721,119 +559,120 @@ export function SsfAirQualityScreen({
     return out;
   }, []);
 
-  /** Day submenu: Today through 7 Days Ago. */
+  /** Day strip: Today through 7 Days Ago. */
   const dayOptions = useMemo(() => {
     const out: string[] = ['Today', 'Yesterday'];
     for (let i = 2; i <= 7; i += 1) out.push(`${i} Days Ago`);
     return out;
   }, []);
 
-  /** After submenu open animation, scroll so the current preset is centered in view. */
-  const scrollSubmenuToCurrentPreset = useCallback(() => {
-    if (timeFilterMode === 'Day' && dayMenuOpenRef.current) {
-      const idx = dayOptions.indexOf(selectedDayLabel);
-      if (idx < 0) return;
-      daySubmenuScrollRef.current?.scrollTo({
-        y: scrollOffsetForSubmenuIndex(idx, dayOptions.length),
-        animated: false,
-      });
+  /** Loads one calendar day. Today uses the live timeline; older days fetch that local day. */
+  const selectDayLabel = useCallback((picked: string) => {
+    if (timeFilterMode === 'Day' && picked === selectedDayLabel) return;
+    setTimeFilterMode('Day');
+    setSelectedDayLabel(picked);
+    if (picked === 'Today') {
+      dayLoadGenRef.current += 1;
+      setPastDayAverageAqiTimeseries([]);
+      setPastDayPurpleAir([]);
+      setPastDayClarity([]);
+      setDayPastRowsLoading(false);
+      if (timelineTimesAsc.length > 0) {
+        const latestTimelineIso = [...timelineTimesAsc]
+          .filter((iso) => Number.isFinite(new Date(iso).getTime()))
+          .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+          .at(-1);
+        if (latestTimelineIso) {
+          const latestSourceIndex = timelineTimesAsc.findIndex((iso) => iso === latestTimelineIso);
+          if (latestSourceIndex >= 0) onTimelineIndexChange(latestSourceIndex);
+        }
+      }
       return;
     }
-    if (timeFilterMode === 'Month' && monthMenuOpenRef.current) {
-      const idx = monthOptions.indexOf(selectedMonthLabel);
-      if (idx < 0) return;
-      monthSubmenuScrollRef.current?.scrollTo({
-        y: scrollOffsetForSubmenuIndex(idx, monthOptions.length),
-        animated: false,
-      });
-    }
-  }, [dayOptions, monthOptions, selectedDayLabel, selectedMonthLabel, timeFilterMode]);
-
-  /** Main dropdown fade/slide in; optional submenu follows with horizontal slide. */
-  const playTimeFilterOpenAnimation = useCallback(
-    (withSubmenu: boolean) => {
-      timeFilterRunningAnimRef.current?.stop();
-      const hasSub = withSubmenu;
-      const easingOut = Easing.out(Easing.cubic);
-
-      mainDropdownOpacity.setValue(0);
-      mainDropdownTranslateY.setValue(TIME_FILTER_MAIN_ENTER_OFFSET_Y);
-      if (hasSub) {
-        subDropdownOpacity.setValue(0);
-        subDropdownTranslateX.setValue(TIME_FILTER_SUB_SLIDE_OFFSET_X);
-      } else {
-        subDropdownOpacity.setValue(1);
-        subDropdownTranslateX.setValue(0);
-      }
-
-      const mainEnter = Animated.parallel([
-        Animated.timing(mainDropdownOpacity, {
-          toValue: 1,
-          duration: TIME_FILTER_MAIN_IN_MS,
-          easing: easingOut,
-          useNativeDriver: true,
-        }),
-        Animated.timing(mainDropdownTranslateY, {
-          toValue: 0,
-          duration: TIME_FILTER_MAIN_IN_MS,
-          easing: easingOut,
-          useNativeDriver: true,
-        }),
-      ]);
-
-      const subEnter = Animated.parallel([
-        Animated.timing(subDropdownOpacity, {
-          toValue: 1,
-          duration: TIME_FILTER_SUB_IN_MS,
-          easing: easingOut,
-          useNativeDriver: true,
-        }),
-        Animated.timing(subDropdownTranslateX, {
-          toValue: 0,
-          duration: TIME_FILTER_SUB_IN_MS,
-          easing: easingOut,
-          useNativeDriver: true,
-        }),
-      ]);
-
-      const composite: Animated.CompositeAnimation = hasSub
-        ? Animated.sequence([mainEnter, subEnter])
-        : mainEnter;
-
-      timeFilterRunningAnimRef.current = composite;
-      composite.start(({ finished }) => {
-        if (timeFilterRunningAnimRef.current === composite) timeFilterRunningAnimRef.current = null;
-        if (finished && hasSub) {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              scrollSubmenuToCurrentPreset();
-            });
-          });
+    const offset = dayOffsetFromRelativeLabel(picked);
+    if (offset == null) return;
+    const gen = (dayLoadGenRef.current += 1);
+    setDayPastRowsLoading(true);
+    void (async () => {
+      try {
+        const { startIso, endIso, dayKey } = localDayBoundsForOffset(offset);
+        const res = await fetchSensorReadingsBetweenRecordedTimes(startIso, endIso);
+        if (gen !== dayLoadGenRef.current) return;
+        if (res.error) {
+          setPastDayAverageAqiTimeseries([]);
+          setPastDayPurpleAir([]);
+          setPastDayClarity([]);
+          return;
         }
-      });
+        setPastDayPurpleAir(res.purpleAir ?? []);
+        setPastDayClarity(res.clarity ?? []);
+        const seriesAll = buildAverageAqiTimeseriesFromFeeds(res.purpleAir, res.clarity);
+        const series = seriesAll.filter((p) => dateKeyLocal(new Date(p.time)) === dayKey);
+        const timesAsc = series
+          .map((p) => p.time)
+          .filter((t) => Number.isFinite(new Date(t).getTime()))
+          .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+        setPastDayAverageAqiTimeseries(series);
+        const latest = timesAsc.at(-1);
+        if (latest) onSelectRecordedTime(latest);
+      } finally {
+        if (gen === dayLoadGenRef.current) setDayPastRowsLoading(false);
+      }
+    })();
+  }, [
+    onSelectRecordedTime,
+    onTimelineIndexChange,
+    selectedDayLabel,
+    timeFilterMode,
+    timelineTimesAsc,
+  ]);
+
+  /** Loads one calendar month. "This Month" uses the rolling daily feed. */
+  const selectMonthLabel = useCallback((picked: string) => {
+    if (timeFilterMode === 'Month' && picked === selectedMonthLabel) return;
+    setTimeFilterMode('Month');
+    setSelectedMonthLabel(picked);
+    const gen = (monthLoadGenRef.current += 1);
+    setMonthRowsLoading(true);
+    void (async () => {
+      try {
+        const monthStart = monthLabelToStartDate(picked);
+        const monthEnd = new Date(
+          monthStart.getFullYear(),
+          monthStart.getMonth() + 1,
+          0,
+          23,
+          59,
+          59,
+          999,
+        );
+        const res =
+          picked === 'This Month'
+            ? await fetchDailySensorAqiCalendarRows()
+            : await fetchDailySensorAqiCalendarRowsForMonth(
+                monthStart.toISOString(),
+                monthEnd.toISOString(),
+              );
+        if (gen !== monthLoadGenRef.current) return;
+        if (!res.error && res.data) setCalendarRows(res.data);
+      } finally {
+        if (gen === monthLoadGenRef.current) setMonthRowsLoading(false);
+      }
+    })();
+  }, [selectedMonthLabel, timeFilterMode]);
+
+  /** Day resets to Today. Month keeps the month already selected. */
+  const selectTimeFilterMode = useCallback(
+    (mode: 'Day' | 'Month') => {
+      if (mode === timeFilterMode) return;
+      if (mode === 'Day') {
+        selectDayLabel('Today');
+        return;
+      }
+      setTimeFilterMode('Month');
     },
-    [mainDropdownOpacity, mainDropdownTranslateY, scrollSubmenuToCurrentPreset, subDropdownOpacity, subDropdownTranslateX],
+    [selectDayLabel, timeFilterMode],
   );
-
-  /** Opens Day or Month submenu matching the active timeFilterMode. */
-  const openTimeFilterMenuToCurrentPreset = useCallback(() => {
-    if (timeFilterMode === 'Month') {
-      setMonthMenuOpen(true);
-      setDayMenuOpen(false);
-    } else {
-      setDayMenuOpen(true);
-      setMonthMenuOpen(false);
-    }
-    setTimeFilterMenuOpen(true);
-  }, [timeFilterMode]);
-
-  useLayoutEffect(() => {
-    if (timeFilterMenuOpen && !prevTimeFilterMenuOpenRef.current) {
-      const withSubmenu = dayMenuOpen || monthMenuOpen;
-      playTimeFilterOpenAnimation(withSubmenu);
-    }
-    prevTimeFilterMenuOpenRef.current = timeFilterMenuOpen;
-  }, [dayMenuOpen, monthMenuOpen, playTimeFilterOpenAnimation, timeFilterMenuOpen]);
 
   /**
    * Scrub chart model for TimeRangeModule. Shape is always { points, ticks, selectedPosition }.
@@ -991,11 +830,6 @@ export function SsfAirQualityScreen({
     language,
   ]);
 
-  /** Label on the top-right calendar pill (localized Day/Month preset). */
-  const timeFilterButtonLabel = useMemo(() => {
-    if (timeFilterMode === 'Day') return displayDayFilterLabel(selectedDayLabel, content);
-    return displayMonthFilterLabel(selectedMonthLabel, language, content);
-  }, [content, language, selectedDayLabel, selectedMonthLabel, timeFilterMode]);
   const scrubMarkerLabel = useMemo(() => {
     // Prefer the no-data bucket while one is pinned so the marker reflects
     // exactly where the user landed.
@@ -1134,7 +968,7 @@ export function SsfAirQualityScreen({
   );
 
   return (
-    // screenRoot: map + calendar filter (top-right) + TimeRangeModule (bottom) + alert-pick overlay
+    // screenRoot: map + centered scrub chart + full-width date bar + alert-pick overlay
     <View style={styles.screenRoot}>
       <View style={styles.screenContent}>
         <View style={styles.main}>
@@ -1240,279 +1074,45 @@ export function SsfAirQualityScreen({
           </View>
 
           <View
-            style={[
-              styles.calendarBtnWrap,
-              {
-                top: insets.top + GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
-                left: 0,
-                right: Math.max(insets.right + 8, 8),
-                bottom: 0,
-              },
-            ]}
-            pointerEvents={isSelectingAlertLocation ? 'none' : 'box-none'}
+            style={[styles.dateFilterBarHost, { bottom: tabBarOverlap(insets.bottom) }]}
+            pointerEvents={isSelectingAlertLocation ? 'none' : 'auto'}
           >
-            {timelineLoading || monthRowsLoading || dayPastRowsLoading ? (
-              <ActivityIndicator size="small" color="#475569" style={styles.calendarSpinner} />
-            ) : null}
-            <Pressable
-              onPress={() => {
-                const nextOpen = !timeFilterMenuOpen;
-                if (nextOpen) {
-                  openTimeFilterMenuToCurrentPreset();
-                } else {
-                  closeTimeFilterMenu();
-                }
-              }}
-              style={({ pressed }) => [styles.calendarButton, pressed && styles.calendarButtonPressed]}
-              accessibilityRole="button"
-              accessibilityLabel={content.openTimeFilterMenu}
+            <View
+              pointerEvents="none"
+              style={[
+                styles.dateFilterBarBackdrop,
+                { bottom: -Math.max(tabBarOverlap(insets.bottom), DATE_BAR_CORNER_EXTENSION) },
+              ]}
             >
-              <Ionicons name="calendar-outline" size={18} color="#1f2937" />
-              <Text style={styles.calendarButtonText} numberOfLines={1}>
-                {timeFilterButtonLabel}
-              </Text>
-              <Ionicons name={timeFilterMenuOpen ? 'chevron-up' : 'chevron-down'} size={16} color="#334155" />
-            </Pressable>
-            {timeFilterMenuOpen ? (
-              <Animated.View
-                style={[
-                  styles.mainDropdown,
-                  {
-                    opacity: mainDropdownOpacity,
-                    transform: [{ translateY: mainDropdownTranslateY }],
-                  },
-                ]}
-              >
-                {(['Day', 'Month'] as const).map((option) => (
-                  <Pressable
-                    key={option}
-                    onPress={() => {
-                      if (option === 'Day') {
-                        if (timeFilterMode === 'Day' && dayMenuOpen) return;
-                        if (timeFilterMenuOpen && timeFilterMode === 'Month' && monthMenuOpen) {
-                          switchInnerTimeFilterSubmenu(() => {
-                            setTimeFilterMode('Day');
-                            setMonthMenuOpen(false);
-                            setDayMenuOpen(true);
-                            setSelectedDayLabel('Today');
-                            setPastDayAverageAqiTimeseries([]);
-                          });
-                          return;
-                        }
-                        setTimeFilterMode('Day');
-                        setMonthMenuOpen(false);
-                        setDayMenuOpen(true);
-                        setTimeFilterMenuOpen(true);
-                        if (timeFilterMode === 'Month') {
-                          setSelectedDayLabel('Today');
-                          setPastDayAverageAqiTimeseries([]);
-                        }
-                        return;
-                      }
-                      if (option === 'Month') {
-                        if (timeFilterMode === 'Month' && monthMenuOpen) return;
-                        if (timeFilterMenuOpen && timeFilterMode === 'Day' && dayMenuOpen) {
-                          switchInnerTimeFilterSubmenu(() => {
-                            setTimeFilterMode('Month');
-                            setDayMenuOpen(false);
-                            setMonthMenuOpen(true);
-                          });
-                          return;
-                        }
-                        setTimeFilterMode('Month');
-                        setDayMenuOpen(false);
-                        setMonthMenuOpen(true);
-                        setTimeFilterMenuOpen(true);
-                        return;
-                      }
-                    }}
-                    style={({ pressed }) => [
-                      styles.dropdownItem,
-                      timeFilterMode === option && styles.dropdownItemSelected,
-                      pressed && styles.dropdownItemPressed,
-                    ]}
-                  >
-                    <Text style={styles.dropdownItemText}>
-                      {option === 'Day' ? content.timeFilterDay : content.timeFilterMonth}
-                    </Text>
-                    {option === 'Day' || option === 'Month' ? (
-                      <Ionicons name="chevron-back" size={14} color="#475569" />
-                    ) : null}
-                  </Pressable>
-                ))}
-              </Animated.View>
-            ) : null}
-            {dayMenuOpen || monthMenuOpen ? (
-              <Animated.View
-                collapsable={false}
-                needsOffscreenAlphaCompositing={Platform.OS === 'ios'}
-                style={[
-                  styles.subDropdownLeft,
-                  {
-                    opacity: subDropdownOpacity,
-                    transform: [{ translateX: subDropdownTranslateX }],
-                  },
-                ]}
-              >
-                <View style={styles.subDropdownInnerStack}>
-                  <View
-                    collapsable={false}
-                    pointerEvents={dayMenuOpen ? 'auto' : 'none'}
-                    style={[
-                      styles.subDropdownLayerBase,
-                      dayMenuOpen ? styles.subDropdownLayerActive : styles.subDropdownLayerInactive,
-                    ]}
-                  >
-                    <ScrollView
-                      ref={daySubmenuScrollRef}
-                      style={styles.subDropdownScroll}
-                      contentContainerStyle={styles.subDropdownScrollContent}
-                      showsVerticalScrollIndicator
-                      nestedScrollEnabled
-                      removeClippedSubviews={false}
-                    >
-                      {dayOptions.map((day) => (
-                        <Pressable
-                          key={`day-${day}`}
-                          onPress={() => {
-                            const picked = day;
-                            closeTimeFilterMenu(() => {
-                              void (async () => {
-                                setSelectedDayLabel(picked);
-                                if (picked === 'Today') {
-                                  dayLoadGenRef.current += 1;
-                                  setPastDayAverageAqiTimeseries([]);
-                                  setPastDayPurpleAir([]);
-                                  setPastDayClarity([]);
-                                  setDayPastRowsLoading(false);
-                                  if (timelineTimesAsc.length > 0) {
-                                    const latestTimelineIso = [...timelineTimesAsc]
-                                      .filter((iso) => Number.isFinite(new Date(iso).getTime()))
-                                      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
-                                      .at(-1);
-                                    if (latestTimelineIso) {
-                                      const latestSourceIndex = timelineTimesAsc.findIndex(
-                                        (iso) => iso === latestTimelineIso,
-                                      );
-                                      if (latestSourceIndex >= 0) onTimelineIndexChange(latestSourceIndex);
-                                    }
-                                  }
-                                  return;
-                                }
-                                const offset = dayOffsetFromRelativeLabel(picked);
-                                if (offset == null) return;
-                                const gen = (dayLoadGenRef.current += 1);
-                                setDayPastRowsLoading(true);
-                                try {
-                                  const { startIso, endIso, dayKey } = localDayBoundsForOffset(offset);
-                                  const res = await fetchSensorReadingsBetweenRecordedTimes(startIso, endIso);
-                                  if (gen !== dayLoadGenRef.current) return;
-                                  if (res.error) {
-                                    setPastDayAverageAqiTimeseries([]);
-                                    setPastDayPurpleAir([]);
-                                    setPastDayClarity([]);
-                                    return;
-                                  }
-                                  setPastDayPurpleAir(res.purpleAir ?? []);
-                                  setPastDayClarity(res.clarity ?? []);
-                                  const seriesAll = buildAverageAqiTimeseriesFromFeeds(res.purpleAir, res.clarity);
-                                  const series = seriesAll.filter((p) => dateKeyLocal(new Date(p.time)) === dayKey);
-                                  const timesAsc = series
-                                    .map((p) => p.time)
-                                    .filter((t) => Number.isFinite(new Date(t).getTime()))
-                                    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-                                  setPastDayAverageAqiTimeseries(series);
-                                  const latest = timesAsc.at(-1);
-                                  if (latest) onSelectRecordedTime(latest);
-                                } finally {
-                                  if (gen === dayLoadGenRef.current) setDayPastRowsLoading(false);
-                                }
-                              })();
-                            });
-                          }}
-                          style={({ pressed }) => [
-                            styles.dropdownItem,
-                            selectedDayLabel === day && styles.dropdownItemSelected,
-                            pressed && styles.dropdownItemPressed,
-                          ]}
-                        >
-                          <Text style={styles.dropdownItemText}>{displayDayFilterLabel(day, content)}</Text>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
-                  </View>
-                  <View
-                    collapsable={false}
-                    pointerEvents={monthMenuOpen ? 'auto' : 'none'}
-                    style={[
-                      styles.subDropdownLayerBase,
-                      monthMenuOpen ? styles.subDropdownLayerActive : styles.subDropdownLayerInactive,
-                    ]}
-                  >
-                    <ScrollView
-                      ref={monthSubmenuScrollRef}
-                      style={styles.subDropdownScroll}
-                      contentContainerStyle={styles.subDropdownScrollContent}
-                      showsVerticalScrollIndicator
-                      nestedScrollEnabled
-                      removeClippedSubviews={false}
-                    >
-                      {monthOptions.map((month) => (
-                        <Pressable
-                          key={`month-${month}`}
-                          onPress={() => {
-                            const picked = month;
-                            closeTimeFilterMenu(() => {
-                              void (async () => {
-                                setSelectedMonthLabel(picked);
-                                setMonthRowsLoading(true);
-                                const monthStart = monthLabelToStartDate(picked);
-                                const monthEnd = new Date(
-                                  monthStart.getFullYear(),
-                                  monthStart.getMonth() + 1,
-                                  0,
-                                  23,
-                                  59,
-                                  59,
-                                  999,
-                                );
-                                const res =
-                                  picked === 'This Month'
-                                    ? await fetchDailySensorAqiCalendarRows()
-                                    : await fetchDailySensorAqiCalendarRowsForMonth(
-                                        monthStart.toISOString(),
-                                        monthEnd.toISOString(),
-                                      );
-                                if (!res.error && res.data) setCalendarRows(res.data);
-                                setMonthRowsLoading(false);
-                              })();
-                            });
-                          }}
-                          style={({ pressed }) => [
-                            styles.dropdownItem,
-                            selectedMonthLabel === month && styles.dropdownItemSelected,
-                            pressed && styles.dropdownItemPressed,
-                          ]}
-                        >
-                          <Text style={styles.dropdownItemText}>
-                            {displayMonthFilterLabel(month, language, content)}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
-                  </View>
-                </View>
-              </Animated.View>
-            ) : null}
+              <View style={styles.dateFilterBarToggleFill} />
+              <View style={styles.dateFilterBarScrubFill} />
+            </View>
+            <MapTimeFilterBar
+              mode={timeFilterMode}
+              dayOptions={dayOptions}
+              monthOptions={monthOptions}
+              selectedDayLabel={selectedDayLabel}
+              selectedMonthLabel={selectedMonthLabel}
+              language={language}
+              content={content}
+              loading={timelineLoading || monthRowsLoading || dayPastRowsLoading}
+              onSelectMode={selectTimeFilterMode}
+              onSelectDay={selectDayLabel}
+              onSelectMonth={selectMonthLabel}
+            />
           </View>
 
           <View
             style={[
               styles.timeOfDayWrap,
               {
-                left: 28,
-                right: Math.max(insets.right + 8, 8),
-                bottom: BOTTOM_TAB_BAR_RESERVE,
+                left: TIME_SLIDER_SIDE_INSET,
+                right: TIME_SLIDER_SIDE_INSET,
+                bottom:
+                  tabBarOverlap(insets.bottom) +
+                  MAP_DATE_FILTER_BAR_HEIGHT +
+                  DATE_FILTER_BAR_GAP -
+                  TIME_RANGE_GRAPH_BOTTOM_INSET,
               },
             ]}
             pointerEvents={isSelectingAlertLocation ? 'none' : 'auto'}
@@ -1526,7 +1126,6 @@ export function SsfAirQualityScreen({
               ticks={chartData.ticks}
               markerLabel={scrubMarkerLabel}
               scrubHintLabel={content.timelineDragHint}
-              onScrubBegin={dismissTimeFilterIfOpen}
               topLabel={
                 timeFilterMode === 'Month'
                   ? selectedMonthLabel === 'This Month'
@@ -1576,124 +1175,30 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 55,
   },
-  calendarBtnWrap: {
+  dateFilterBarHost: {
     position: 'absolute',
-    zIndex: 31,
-    alignItems: 'flex-end',
-    backgroundColor: 'transparent',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 32,
+    elevation: 32,
   },
-  calendarSpinner: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-  },
-  calendarButton: {
-    minHeight: 42,
-    width: 154,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.94)',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    shadowColor: '#1e293b',
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
-  calendarButtonPressed: {
-    opacity: 0.88,
-    transform: [{ translateY: 0.5 }],
-  },
-  calendarButtonText: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-    color: '#334155',
-    textAlign: 'center',
-  },
-  mainDropdown: {
-    marginTop: 6,
-    alignSelf: 'flex-end',
-    minWidth: 136,
-    backgroundColor: 'rgba(255,255,255,0.98)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    paddingVertical: 4,
-    shadowColor: '#0f172a',
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 6,
-  },
-  subDropdownLeft: {
-    position: 'absolute',
-    right: 146,
-    top: 48,
-    minWidth: 120,
-    maxHeight: 220,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.98)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    paddingVertical: 4,
-    shadowColor: '#0f172a',
-    shadowOpacity: 0.14,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 6,
-  },
-  subDropdownInnerStack: {
-    position: 'relative',
-    width: '100%',
-    overflow: 'hidden',
-  },
-  subDropdownLayerBase: {
-    width: '100%',
-  },
-  subDropdownLayerActive: {
-    position: 'relative',
-    zIndex: 2,
-    opacity: 1,
-  },
-  subDropdownLayerInactive: {
+  dateFilterBarBackdrop: {
     position: 'absolute',
     left: 0,
     right: 0,
     top: 0,
-    zIndex: 0,
-    opacity: 0,
-  },
-  subDropdownScroll: {
-    maxHeight: 220,
-  },
-  subDropdownScrollContent: {
-    paddingVertical: 4,
-  },
-  dropdownItem: {
-    minHeight: 34,
-    paddingHorizontal: 12,
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(148,163,184,0.55)',
   },
-  dropdownItemSelected: {
-    backgroundColor: 'rgba(37,99,235,0.1)',
+  dateFilterBarToggleFill: {
+    width: '10%',
+    backgroundColor: 'rgba(51, 65, 85, 0.72)',
   },
-  dropdownItemPressed: {
-    backgroundColor: 'rgba(226,232,240,0.8)',
-  },
-  dropdownItemText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#334155',
+  dateFilterBarScrubFill: {
+    width: '90%',
+    backgroundColor: 'rgba(255,255,255,0.72)',
   },
   timeOfDayWrap: {
     position: 'absolute',

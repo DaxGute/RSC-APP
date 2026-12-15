@@ -1,7 +1,9 @@
 /**
  * Mapbox fill layers: PM2.5 kriging as d3 contour polygons colored by EPA breakpoints.
  * The grid is the same one `computeSsfSelection` samples, so a tap's category matches the fill.
- * Good is left transparent. Isolines stay on the kriging lattice and bleed by one cell.
+ * Good is left transparent. Isolines stay on the kriging lattice. Outside each fill, a
+ * one-cell taper loses opacity in steps. The strips sit past the edge, so they do not
+ * stack on the fill.
  */
 import { useMemo } from 'react';
 import Mapbox from '@rnmapbox/maps';
@@ -24,11 +26,21 @@ import { resolveHeatmapGridRows } from '../../lib/map/recomputeKriging';
 import type { MapRegion } from '../../lib/map/mapRegionFromData';
 import type { SensorPoint } from '../../lib/map/sensorTypes';
 
-/** How many kriging cells the isoline feather covers, on the ground. */
+/** How far color travels outside the isoline, in kriging cells. */
 const EDGE_BLEED_CELLS = 1;
+/**
+ * Flat strips across that distance. Few enough that each one is still about a
+ * pixel wide at city zoom, and many enough that the opacity steps read as a taper.
+ */
+const TAPER_STEPS = 8;
+/** Outer strip first, so a more opaque inner strip paints over the shared edge. */
+const TAPER_STEP_ORDER = Array.from({ length: TAPER_STEPS }, (_, step) => TAPER_STEPS - 1 - step);
 const METERS_PER_DEG = 111_320;
 /** Web-mercator meters per pixel at zoom 0 on the equator. */
 const MERCATOR_MPP_AT_ZOOM_0 = 156543.03392;
+/** Inclusive zoom stops. Mapbox clamps outside this range. */
+const ZOOM_STOP_MIN = 6;
+const ZOOM_STOP_MAX = 22;
 
 type BandProps = { sortKey: number; color: string; level: number };
 
@@ -73,15 +85,19 @@ function meanCellMeters(grid: Pm25Grid2D): { meters: number; lat: number } {
   return { meters: (metersLat + metersLon) / 2, lat };
 }
 
-/** Pixel size of a ground distance at this latitude, across map zoom levels. */
+/**
+ * Pixel size of a ground distance at each zoom stop.
+ * Spread into a top-level interpolate. Mapbox rejects `zoom` anywhere else,
+ * including inside `*` or `^`.
+ */
 function zoomScaledPixels(meters: number, lat: number): number[] {
-  const expr: number[] = [];
-  const cos = Math.cos((lat * Math.PI) / 180);
-  for (let zoom = 6; zoom <= 20; zoom += 1) {
+  const stops: number[] = [];
+  const cos = Math.abs(Math.cos((lat * Math.PI) / 180));
+  for (let zoom = ZOOM_STOP_MIN; zoom <= ZOOM_STOP_MAX; zoom += 1) {
     const metersPerPixel = (MERCATOR_MPP_AT_ZOOM_0 * cos) / 2 ** zoom;
-    expr.push(zoom, meters / metersPerPixel);
+    stops.push(zoom, meters / metersPerPixel);
   }
-  return expr;
+  return stops;
 }
 
 function projectRing(ring: number[][], grid: Pm25Grid2D): Position[] {
@@ -89,6 +105,27 @@ function projectRing(ring: number[][], grid: Pm25Grid2D): Position[] {
     const { lon, lat } = gridXYToLonLat(x, y, grid);
     return [lon, lat];
   });
+}
+
+/** Positive shoelace area means counterclockwise in lon/lat (filled region on the left). */
+function ringSignedArea(ring: Position[]): number {
+  const closed =
+    ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
+  const n = closed ? ring.length - 1 : ring.length;
+  let area = 0;
+  for (let i = 0; i < n; i += 1) {
+    const [x0, y0] = ring[i];
+    const [x1, y1] = ring[(i + 1) % n];
+    area += x0 * y1 - x1 * y0;
+  }
+  return area / 2;
+}
+
+/** Counterclockwise in lon/lat. On this map a positive line offset falls outside that ring. */
+function orientExteriorOutward(ring: Position[]): Position[] {
+  if (ringSignedArea(ring) >= 0) return ring;
+  const reversed = [...ring].reverse();
+  return reversed;
 }
 
 /** Renders EPA-colored PM2.5 contour fills and a feathered isoline on a Mapbox map. */
@@ -143,7 +180,7 @@ export function KrigingHeatmapLayer({
       });
       const strokeRings = band.polygons
         .filter((polygon) => polygon.strokeExterior)
-        .map((polygon) => projectRing(polygon.rings[0], grid));
+        .map((polygon) => orientExteriorOutward(projectRing(polygon.rings[0], grid)));
       if (strokeRings.length > 0) {
         lines.push({
           type: 'Feature',
@@ -163,9 +200,9 @@ export function KrigingHeatmapLayer({
   }, [gridOverride, kriging, layerIdPrefix, sensors]);
 
   const fillOpacity = 0.3 * opacityScale;
-  const lineBleedOpacity = 0.4 * opacityScale;
-  const bleedWidth = zoomScaledPixels(binnedGeoJson.bleedMeters, binnedGeoJson.bleedLat);
-  const bleedBlur = zoomScaledPixels(binnedGeoJson.bleedMeters * 0.75, binnedGeoJson.bleedLat);
+  const bleedMeters = binnedGeoJson.bleedMeters;
+  const bleedLat = binnedGeoJson.bleedLat;
+  const stripWidthStops = zoomScaledPixels(bleedMeters / TAPER_STEPS, bleedLat);
 
   if (binnedGeoJson.fills.features.length === 0) return null;
 
@@ -196,18 +233,26 @@ export function KrigingHeatmapLayer({
       </Mapbox.ShapeSource>
       {binnedGeoJson.lines.features.length > 0 ? (
         <Mapbox.ShapeSource id={lineSourceId} shape={binnedGeoJson.lines}>
-          <Mapbox.LineLayer
-            id={lineBleedId}
-            style={{
-              lineSortKey: ['get', 'sortKey'],
-              lineColor: ['get', 'color'],
-              lineOpacity: lineBleedOpacity,
-              lineWidth: ['interpolate', ['exponential', 2], ['zoom'], ...bleedWidth],
-              lineBlur: ['interpolate', ['exponential', 2], ['zoom'], ...bleedBlur],
-              lineJoin: 'round',
-              lineCap: 'round',
-            }}
-          />
+          {TAPER_STEP_ORDER.map((step) => {
+            const along = (step + 0.5) / TAPER_STEPS;
+            const offsetStops = zoomScaledPixels(bleedMeters * along, bleedLat);
+            return (
+              <Mapbox.LineLayer
+                key={`${lineBleedId}-${step}`}
+                id={`${lineBleedId}-${step}`}
+                style={{
+                  lineSortKey: ['get', 'sortKey'],
+                  lineColor: ['get', 'color'],
+                  lineOpacity: (1 - along) * fillOpacity,
+                  lineWidth: ['interpolate', ['exponential', 2], ['zoom'], ...stripWidthStops],
+                  lineOffset: ['interpolate', ['exponential', 2], ['zoom'], ...offsetStops],
+                  lineBlur: 0,
+                  lineJoin: 'round',
+                  lineCap: 'butt',
+                }}
+              />
+            );
+          })}
         </Mapbox.ShapeSource>
       ) : null}
     </>

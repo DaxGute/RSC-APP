@@ -5,7 +5,7 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,7 @@ import { useSsfAirQuality } from './hooks/useSsfAirQuality';
 import { ensureAnonymousSession } from './lib/shell/supabase';
 
 /** Space reserved above the floating root tab bar (tab pane bottom inset). */
-const ROOT_TAB_BAR_RESERVED_HEIGHT = 78;
+const ROOT_TAB_BAR_RESERVED_HEIGHT = 62;
 /** Top corner radius on the floating root tab bar. */
 const ROOT_TAB_BAR_TOP_RADIUS = 16;
 
@@ -125,8 +125,7 @@ function AppContent() {
           accessibilityRole="button"
           accessibilityLabel="Open map tab"
         >
-          <Ionicons name={activeTab === 'map' ? 'map' : 'map-outline'} size={20} color={activeTab === 'map' ? '#0f172a' : '#64748b'} />
-          <Text style={[styles.tabLabel, activeTab === 'map' && styles.tabLabelActive]}>Map</Text>
+          <Ionicons name={activeTab === 'map' ? 'map' : 'map-outline'} size={22} color={activeTab === 'map' ? '#0f172a' : '#64748b'} />
         </Pressable>
         <Pressable
           onPress={() => setActiveTab('graph')}
@@ -136,10 +135,9 @@ function AppContent() {
         >
           <Ionicons
             name={activeTab === 'graph' ? 'bar-chart' : 'bar-chart-outline'}
-            size={20}
+            size={22}
             color={activeTab === 'graph' ? '#0f172a' : '#64748b'}
           />
-          <Text style={[styles.tabLabel, activeTab === 'graph' && styles.tabLabelActive]}>Graph</Text>
         </Pressable>
         <Pressable
           onPress={() => setActiveTab('education')}
@@ -149,10 +147,9 @@ function AppContent() {
         >
           <Ionicons
             name={activeTab === 'education' ? 'school' : 'school-outline'}
-            size={20}
+            size={22}
             color={activeTab === 'education' ? '#0f172a' : '#64748b'}
           />
-          <Text style={[styles.tabLabel, activeTab === 'education' && styles.tabLabelActive]}>Education</Text>
         </Pressable>
       </View>
       <InitialLoadSplash visible={showMapLoadSplash} />
@@ -247,14 +244,5 @@ const styles = StyleSheet.create({
   },
   tabButtonPressed: {
     opacity: 0.86,
-  },
-  tabLabel: {
-    marginTop: 2,
-    fontSize: 12,
-    color: '#64748b',
-    fontWeight: '700',
-  },
-  tabLabelActive: {
-    color: '#0f172a',
   },
 });

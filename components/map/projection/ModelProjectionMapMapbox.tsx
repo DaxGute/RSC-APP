@@ -66,7 +66,7 @@ import { resolveHeatmapGridRows } from '../../../lib/map/recomputeKriging';
 import type { SensorPoint } from '../../../lib/map/sensorTypes';
 
 /** Matches `App.tsx` tab bar — overlay sits above the tab bar. */
-const ROOT_TAB_BAR_RESERVED_HEIGHT = 78;
+const ROOT_TAB_BAR_RESERVED_HEIGHT = 62;
 const ROOT_TAB_BAR_TOP_RADIUS = 16;
 /** Below the root tab bar (200). The language pill is a later root sibling and paints above this overlay. */
 const MODEL_PROJECTION_OVERLAY_Z_INDEX = 150;

@@ -1,8 +1,8 @@
 /**
  * Education tab screen (rendered from App.tsx).
  *
- * Scrollable hub: PM2.5 primer, expandable EPA AQI category table, interactive health
- * impacts (AqiHealthExplorer), and tap-to-expand YouTube learning cards. Copy and
+ * Scrollable page: PM2.5 primer, expandable EPA AQI category table, interactive health
+ * impacts (AqiHealthExplorer), and tap-to-expand YouTube rows. Copy and
  * level metadata come from lib/education/educationContent; resets expanded rows/videos on language change.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -27,7 +27,6 @@ import {
   buildEducationFeedbackMailto,
   buildYouTubeEmbedHtml,
   educationCopy,
-  educationHubCardStyle,
   educationTheme,
   EDUCATION_FEEDBACK_EMAIL,
   EDUCATION_PRIVACY_POLICY_URL,
@@ -77,10 +76,10 @@ type EducationSectionProps = {
   children: ReactNode;
 };
 
-/** Numbered section card (PM, AQI table, health explorer, videos). */
+/** Numbered page section (PM, AQI table, health explorer, videos). */
 function EducationSection({ stepLabel, title, subtitle, children }: EducationSectionProps) {
   return (
-    <View style={styles.sectionCard}>
+    <View style={styles.section}>
       <Text style={styles.sectionStepLabel}>{stepLabel}</Text>
       <Text style={styles.sectionTitle}>{title}</Text>
       {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
@@ -100,26 +99,26 @@ type VideoLearningCardProps = {
 /** Thumbnail row; expands below to show YouTubeEmbed when selected (one video at a time). */
 function VideoLearningCard({ video, expanded, tapHint, playingHint, onPress }: VideoLearningCardProps) {
   return (
-    <View style={[styles.videoCard, expanded && styles.videoCardExpanded]}>
+    <View style={styles.videoRow}>
       <Pressable
         onPress={onPress}
-        style={styles.videoCardPressable}
+        style={styles.videoRowPressable}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         accessibilityLabel={`${video.title}. ${expanded ? playingHint : tapHint}`}
       >
-        <View style={styles.videoCardRow}>
+        <View style={styles.videoRowMain}>
           <Image source={{ uri: youtubeThumbnailUri(video.videoId) }} style={styles.videoThumbnail} />
-          <View style={styles.videoCardText}>
+          <View style={styles.videoRowText}>
             <Text style={styles.videoTitle} numberOfLines={2}>
               {video.title}
             </Text>
             <Text style={styles.videoHint}>{expanded ? playingHint : tapHint}</Text>
           </View>
           <Ionicons
-            name={expanded ? 'chevron-up-circle' : 'play-circle'}
-            size={28}
-            color={expanded ? educationTheme.mutedColor : educationTheme.accentColor}
+            name={expanded ? 'chevron-up' : 'play'}
+            size={16}
+            color={educationTheme.titleColor}
           />
         </View>
       </Pressable>
@@ -170,8 +169,8 @@ function AqiLevelBody({
         ) : null}
         <View style={styles.actionWrap}>
           {level.actions.map((action) => (
-            <View key={`${level.label}-${action}`} style={styles.actionChip}>
-              <Text style={styles.actionChipText}>{action}</Text>
+            <View key={`${level.label}-${action}`} style={styles.actionTag}>
+              <Text style={styles.actionTagText}>{action}</Text>
             </View>
           ))}
         </View>
@@ -183,7 +182,6 @@ function AqiLevelBody({
 type AqiCategoryRowProps = {
   level: EducationAqiLevel;
   expanded: boolean;
-  isLast: boolean;
   showSensitiveGroups: boolean;
   sensitiveGroupsTitle: string;
   sensitiveGroups: string[];
@@ -197,7 +195,6 @@ type AqiCategoryRowProps = {
 function AqiCategoryRow({
   level,
   expanded,
-  isLast,
   showSensitiveGroups,
   sensitiveGroupsTitle,
   sensitiveGroups,
@@ -261,7 +258,7 @@ function AqiCategoryRow({
   }));
 
   return (
-    <View style={[styles.tableRow, !isLast && styles.tableRowDivider]}>
+    <View style={styles.tableRow}>
       <Animated.View style={containerStyle}>
         <Animated.View
           style={[styles.collapsedBar, { backgroundColor: level.leftColor }, barStyle]}
@@ -294,7 +291,7 @@ function AqiCategoryRow({
             {levelBody}
             <View style={styles.expandedChevron}>
               <Animated.View style={chevronStyle}>
-                <Ionicons name="chevron-down" size={18} color="#475569" />
+                <Ionicons name="chevron-down" size={16} color="#64748b" />
               </Animated.View>
             </View>
           </Pressable>
@@ -382,13 +379,8 @@ export function EducationHubScreen() {
         showsVerticalScrollIndicator={false}
         scrollEnabled={!healthExplorerScrubbing}
       >
-        <View style={styles.heroCard}>
-          <View style={styles.titleRow}>
-            <View style={styles.titleIconWrap}>
-              <Ionicons name="school" size={22} color={educationTheme.accentColor} />
-            </View>
-            <Text style={styles.pageTitle}>{copy.pageTitle}</Text>
-          </View>
+        <View style={styles.header}>
+          <Text style={styles.pageTitle}>{copy.pageTitle}</Text>
           <Text style={styles.pageSubtitle}>{copy.pageSubtitle}</Text>
         </View>
 
@@ -406,12 +398,11 @@ export function EducationHubScreen() {
           subtitle={copy.aqiSectionSubtitle}
         >
           <View style={styles.aqiTable}>
-            {copy.aqiLevels.map((level, index) => (
+            {copy.aqiLevels.map((level) => (
               <AqiCategoryRow
                 key={level.id}
                 level={level}
                 expanded={expandedLevelId === level.id}
-                isLast={index === copy.aqiLevels.length - 1}
                 showSensitiveGroups={level.id === 'usg'}
                 sensitiveGroupsTitle={copy.sensitiveGroupsTitle}
                 sensitiveGroups={copy.sensitiveGroups}
@@ -434,16 +425,18 @@ export function EducationHubScreen() {
           title={copy.videoSectionTitle}
           subtitle={copy.videoSectionSubtitle}
         >
-          {copy.videos.map((video) => (
-            <VideoLearningCard
-              key={video.videoId}
-              video={video}
-              expanded={activeVideoId === video.videoId}
-              tapHint={copy.videoTapHint}
-              playingHint={copy.videoPlayingHint}
-              onPress={() => onToggleVideo(video.videoId)}
-            />
-          ))}
+          <View style={styles.videoList}>
+            {copy.videos.map((video) => (
+              <VideoLearningCard
+                key={video.videoId}
+                video={video}
+                expanded={activeVideoId === video.videoId}
+                tapHint={copy.videoTapHint}
+                playingHint={copy.videoPlayingHint}
+                onPress={() => onToggleVideo(video.videoId)}
+              />
+            ))}
+          </View>
         </EducationSection>
 
         <View style={styles.pageFooter}>
@@ -476,90 +469,73 @@ export function EducationHubScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: educationTheme.screenBackground,
+    backgroundColor: '#ffffff',
   },
   scroll: {
     flex: 1,
   },
   content: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 22,
     paddingTop: GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
-    paddingBottom: 24,
-    gap: educationTheme.sectionGap,
+    paddingBottom: 36,
   },
-  heroCard: {
-    ...educationHubCardStyle,
-    gap: 10,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
-  },
-  titleIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: educationTheme.innerSurface,
-    alignItems: 'center',
-    justifyContent: 'center',
+  header: {
+    paddingTop: 6,
+    paddingBottom: 22,
+    gap: 8,
   },
   pageTitle: {
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: 34,
+    fontWeight: '700',
     color: educationTheme.titleColor,
-    letterSpacing: -0.3,
+    letterSpacing: -1,
   },
   pageSubtitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 15,
+    lineHeight: 22,
     color: educationTheme.bodyColor,
   },
-  sectionCard: {
-    ...educationHubCardStyle,
-    gap: 6,
+  section: {
+    paddingTop: 26,
+    paddingBottom: 22,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#e2e8f0',
+    gap: 4,
   },
   sectionStepLabel: {
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    fontWeight: '700',
+    letterSpacing: 1.4,
     textTransform: 'uppercase',
-    color: educationTheme.mutedColor,
+    color: '#94a3b8',
+    marginBottom: 2,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
     color: educationTheme.titleColor,
   },
   sectionSubtitle: {
-    fontSize: 12.5,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 20,
     color: educationTheme.bodyColor,
-    marginBottom: 4,
+    marginTop: 2,
   },
   sectionBody: {
-    gap: 10,
-    marginTop: 4,
+    gap: 12,
+    marginTop: 14,
   },
   bodyText: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: '#374151',
+    fontSize: 15,
+    lineHeight: 23,
+    color: '#334155',
   },
   aqiTable: {
-    borderWidth: 1,
-    borderColor: educationTheme.cardBorderColor,
-    borderRadius: 10,
     overflow: 'hidden',
   },
   tableRow: {
     position: 'relative',
-  },
-  tableRowDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: educationTheme.cardBorderColor,
   },
   collapsedBar: {
     position: 'absolute',
@@ -574,14 +550,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     minHeight: COLLAPSED_BAR_HEIGHT,
   },
   collapsedTitle: {
     flex: 1,
-    fontSize: 13,
-    fontWeight: '800',
-    lineHeight: 17,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 0.1,
+    lineHeight: 18,
     paddingRight: 8,
   },
   expandedLayer: {
@@ -596,12 +573,9 @@ const styles = StyleSheet.create({
   },
   expandedChevron: {
     position: 'absolute',
-    top: 10,
-    right: 10,
+    top: 12,
+    right: 12,
     zIndex: 3,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: 999,
-    padding: 4,
   },
   measureHost: {
     position: 'absolute',
@@ -624,13 +598,15 @@ const styles = StyleSheet.create({
   },
   levelLabel: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
+    letterSpacing: 0.1,
     lineHeight: 17,
     textAlign: 'center',
   },
   levelRange: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: '600',
+    letterSpacing: 0.2,
     marginTop: 4,
     lineHeight: 13,
     textAlign: 'center',
@@ -644,94 +620,88 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   adviceLine: {
-    fontSize: 12.5,
+    fontSize: 13,
     color: '#334155',
-    lineHeight: 18,
+    lineHeight: 19,
   },
   sensitiveSection: {
     marginTop: 8,
     paddingTop: 8,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: educationTheme.cardBorderColor,
-    backgroundColor: educationTheme.innerSurface,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingBottom: 6,
   },
   sensitiveTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#1f2937',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    color: '#64748b',
     marginBottom: 4,
   },
   sensitiveItem: {
-    fontSize: 12.5,
-    color: '#374151',
-    lineHeight: 18,
+    fontSize: 13,
+    color: '#334155',
+    lineHeight: 19,
     marginBottom: 2,
   },
   actionWrap: {
-    marginTop: 6,
+    marginTop: 8,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
   },
-  actionChip: {
-    borderWidth: 1,
-    borderColor: educationTheme.cardBorderColor,
-    borderRadius: 999,
-    paddingHorizontal: 9,
+  actionTag: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#cbd5e1',
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    backgroundColor: educationTheme.innerSurface,
+    backgroundColor: '#ffffff',
   },
-  actionChipText: {
+  actionTagText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#475569',
+    letterSpacing: 0.15,
+    color: '#334155',
   },
-  videoCard: {
-    borderWidth: 1,
-    borderColor: educationTheme.cardBorderColor,
-    borderRadius: 10,
-    backgroundColor: educationTheme.innerSurface,
-    overflow: 'hidden',
+  videoList: {
+    marginTop: 2,
   },
-  videoCardExpanded: {
-    borderColor: '#cbd5e1',
-    backgroundColor: educationTheme.cardBackground,
+  videoRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#e2e8f0',
+    paddingVertical: 14,
   },
-  videoCardPressable: {
-    padding: 10,
+  videoRowPressable: {
+    paddingVertical: 0,
   },
-  videoCardRow: {
+  videoRowMain: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
   videoThumbnail: {
     width: 112,
     height: 63,
-    borderRadius: 6,
     backgroundColor: '#0f172a',
   },
-  videoCardText: {
+  videoRowText: {
     flex: 1,
-    gap: 4,
+    gap: 3,
   },
   videoTitle: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 15,
+    fontWeight: '600',
+    letterSpacing: -0.2,
     color: educationTheme.titleColor,
   },
   videoHint: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
+    letterSpacing: 0.2,
     color: educationTheme.mutedColor,
   },
   videoFrame: {
-    marginHorizontal: 10,
-    marginBottom: 8,
-    borderRadius: 8,
+    marginTop: 12,
     overflow: 'hidden',
     height: 200,
     backgroundColor: '#000000',
@@ -742,7 +712,9 @@ const styles = StyleSheet.create({
   },
   pageFooter: {
     alignItems: 'center',
-    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#e2e8f0',
+    paddingTop: 20,
     paddingBottom: 4,
     gap: 4,
   },

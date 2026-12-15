@@ -4,7 +4,17 @@
  * Mounted from App.tsx.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  LayoutChangeEvent,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,12 +34,13 @@ import { dateKeyFromIso } from '../../lib/graph/aqiCalendarData';
 import {
   buildAverageAqiTimeseries,
   computeRollingWeekHourlyAverages,
+  dateKeyLocal,
   enumerateDaysInMonth,
   monthKeyFromDate,
   ROLLING_WEEK_DAYS,
 } from '../../lib/graph/aqiHourlyAggregation';
 import type { ClarityRow, PurpleAirRow } from '../../lib/shell/supabase';
-import { AQI_CATEGORY_BANDS, AQI_INDEX_MAX, pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
+import { AQI_CATEGORY_BANDS, AQI_INDEX_MAX, aqiCategoryBinIndex, pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
 import { fetchDailySensorAqiCalendarRows, fetchSensorReadingsBetweenRecordedTimes } from '../../lib/shell/fetchAirQuality';
 import { PM25_MONTHLY_TREND } from '../../lib/graph/ssfTrendsData';
 import { useAppLanguage } from '../../contexts/LanguageProvider';
@@ -54,8 +65,6 @@ const PLOT_HEIGHT = 220;
 const Y_AXIS_WIDTH = 36;
 const PLOT_PAD_X = 2;
 const PLOT_PAD_Y = 10;
-/** USG and above: worth telling people to stay indoors. */
-const AVOID_OUTDOORS_AQI = 101;
 const MORPH_MS = 680;
 const MORPH_EASING = Easing.inOut(Easing.cubic);
 
@@ -71,13 +80,13 @@ type DailyAqi = {
   pm25: number | null;
 };
 
-type TrendDirection = 'up' | 'down' | 'flat';
-
 type AxisLabel = {
   key: string;
   /** 0–1 along the plot, left to right. */
   position: number;
   text: string;
+  /** Wider tick, for month/day labels like 12/15. */
+  wide?: boolean;
 };
 
 function average(values: number[]): number | null {
@@ -108,13 +117,9 @@ function formatHourLabel(hour: number): string {
 }
 
 function formatHourSpoken(hour: number, language: AppLanguage): string {
-  if (language === 'es') {
-    if (hour === 0) return '12 a. m.';
-    if (hour === 12) return '12 p. m.';
-    if (hour < 12) return `${hour} a. m.`;
-    return `${hour - 12} p. m.`;
-  }
-  return formatHourLabel(hour);
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+  if (language === 'es') return `${hour12} ${hour < 12 ? 'a. m.' : 'p. m.'}`;
+  return `${hour12} ${hour < 12 ? 'am' : 'pm'}`;
 }
 
 /** 0 at the first point, 1 at the last, so the line spans the plot. */
@@ -153,8 +158,19 @@ function nestSlot(
   return slotFrame(count, index);
 }
 
-function previousMonthKey(now = new Date()): string {
-  return monthKeyFromDate(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+/** Month-view selection that plots the trailing 30 local days instead of a calendar month. */
+const PAST_30_DAYS = 'past-30';
+
+function past30DayKeys(now = new Date()): string[] {
+  const keys: string[] = [];
+  for (let offset = 29; offset >= 0; offset -= 1) {
+    keys.push(dateKeyLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset)));
+  }
+  return keys;
+}
+
+function completeMonthKeys(keys: readonly string[], year: number, currentMonthKey: string): string[] {
+  return keys.filter((key) => key.startsWith(`${year}-`) && key !== currentMonthKey);
 }
 
 /** Share of samples with AQI at or below `value` (same or cleaner). */
@@ -165,17 +181,6 @@ function sameOrBetterPercent(value: number, samples: number[]): number | null {
     if (sample <= value) sameOrBetter += 1;
   }
   return Math.round((100 * sameOrBetter) / samples.length);
-}
-
-function trendDirection(values: Array<number | null>): TrendDirection | null {
-  const clean = values.filter((value): value is number => value != null && Number.isFinite(value));
-  if (clean.length < 4) return null;
-  const mid = Math.floor(clean.length / 2);
-  const early = average(clean.slice(0, mid));
-  const late = average(clean.slice(mid));
-  if (early == null || late == null) return null;
-  if (Math.abs(late - early) < 4) return 'flat';
-  return late > early ? 'up' : 'down';
 }
 
 function buildDailyAqiList(
@@ -228,31 +233,6 @@ function lowestHours(slots: HourSlot[]): HourSlot[] {
   return slots.filter((slot) => slot.aqi <= min + 1);
 }
 
-function avoidHourRun(slots: HourSlot[]): { start: number; end: number } | null {
-  const byHour = new Map<number, number>();
-  for (const slot of slots) {
-    if (slot.aqi >= AVOID_OUTDOORS_AQI) byHour.set(slot.hour, slot.aqi);
-  }
-  if (byHour.size === 0) return null;
-  if (byHour.size >= 24) return { start: 0, end: 23 };
-  let best: { start: number; end: number; length: number; peak: number } | null = null;
-  for (const hour of byHour.keys()) {
-    if (byHour.has((hour + 23) % 24)) continue;
-    let cursor = hour;
-    let length = 1;
-    let peak = byHour.get(hour) ?? 0;
-    while (byHour.has((cursor + 1) % 24) && length < 24) {
-      cursor = (cursor + 1) % 24;
-      length += 1;
-      peak = Math.max(peak, byHour.get(cursor) ?? 0);
-    }
-    if (best == null || peak > best.peak || (peak === best.peak && length > best.length)) {
-      best = { start: hour, end: cursor, length, peak };
-    }
-  }
-  return best == null ? null : { start: best.start, end: best.end };
-}
-
 function contiguousHourRun(hours: number[]): { start: number; end: number } | null {
   if (hours.length === 0) return null;
   const set = new Set(hours);
@@ -276,19 +256,68 @@ function dayTakeaway(slots: HourSlot[], copy: AqiGraphCopy, language: AppLanguag
   if (withData.length === 0) return null;
   const lowHours = lowestHours(withData).map((slot) => slot.hour);
   const low = contiguousHourRun(lowHours);
-  const lines: string[] = [];
-  if (low && new Set(lowHours).size < 24) {
-    const start = formatHourSpoken(low.start, language);
-    const end = formatHourSpoken(low.end, language);
-    lines.push(low.start === low.end ? copy.dayLowestAround(start) : copy.dayLowestAround(`${start}–${end}`));
+  if (!low || new Set(lowHours).size >= 24) return null;
+  const start = formatHourSpoken(low.start, language);
+  const end = formatHourSpoken(low.end, language);
+  return copy.dayLowestAround(low.start === low.end ? start : `${start}–${end}`);
+}
+
+function parseMonthKey(monthKey: string): { year: number; monthIndex: number } | null {
+  if (monthKey.length !== 7) return null;
+  const year = Number(monthKey.slice(0, 4));
+  const monthIndex = Number(monthKey.slice(5, 7)) - 1;
+  if (!Number.isFinite(year) || monthIndex < 0 || monthIndex > 11) return null;
+  return { year, monthIndex };
+}
+
+/** Other months need enough days for a stable mean. One pass over days already loaded. */
+const SIMILAR_MONTH_MIN_DAYS = 10;
+/** Summer has to clear winter by this much before the year insight calls it unusual. */
+const SEASON_MARGIN = 3;
+const WINTER_MONTHS = new Set([1, 2, 12]);
+const SUMMER_MONTHS = new Set([6, 7, 8]);
+
+function mostSimilarMonthKey(targetKey: string, targetMean: number, days: DailyAqi[]): string | null {
+  const groups = new Map<string, number[]>();
+  for (const day of days) {
+    const key = day.dayKey.slice(0, 7);
+    if (key === targetKey || key.length !== 7) continue;
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(day.aqi);
+    else groups.set(key, [day.aqi]);
   }
-  const high = avoidHourRun(withData);
-  if (high) {
-    const start = formatHourSpoken(high.start, language);
-    const end = formatHourSpoken(high.end, language);
-    lines.push(high.start === high.end ? copy.dayAvoidAround(start) : copy.dayAvoidBetween(start, end));
+  let bestKey: string | null = null;
+  let bestDist = Infinity;
+  for (const [key, values] of groups) {
+    if (values.length < SIMILAR_MONTH_MIN_DAYS) continue;
+    const mean = average(values);
+    if (mean == null) continue;
+    const dist = Math.abs(mean - targetMean);
+    const closer = dist < bestDist - 0.05;
+    const tiedAndNewer = Math.abs(dist - bestDist) <= 0.05 && (bestKey == null || key > bestKey);
+    if (bestKey == null || closer || tiedAndNewer) {
+      bestKey = key;
+      bestDist = dist;
+    }
   }
-  return lines.length === 0 ? null : lines.join(' ');
+  return bestKey;
+}
+
+function yearSeasonTakeaway(points: SeriesPoint[], year: number, copy: AqiGraphCopy, currentYear: number): string {
+  const winter: number[] = [];
+  const summer: number[] = [];
+  for (const point of points) {
+    if (point.aqi == null || !Number.isFinite(point.aqi)) continue;
+    const month = Number(point.key.slice(5, 7));
+    if (WINTER_MONTHS.has(month)) winter.push(point.aqi);
+    else if (SUMMER_MONTHS.has(month)) summer.push(point.aqi);
+  }
+  const winterMean = average(winter);
+  const summerMean = average(summer);
+  if (winterMean != null && summerMean != null && summerMean > winterMean + SEASON_MARGIN) {
+    return year === currentYear ? copy.yearSummerUnusual : copy.yearSummerUnusualIn(year);
+  }
+  return copy.yearWinterTypical;
 }
 
 type PlotPoint = { x: number; y: number };
@@ -485,10 +514,11 @@ function XLabels({ labels }: { labels: AxisLabel[] }) {
           key={label.key}
           style={[
             styles.xLabel,
+            label.wide ? styles.xLabelWide : null,
             label.position <= 0.04
               ? styles.xLabelStart
               : label.position >= 0.96
-                ? styles.xLabelEnd
+                ? [styles.xLabelEnd, label.wide ? styles.xLabelEndWide : null]
                 : { left: `${label.position * 100}%` as `${number}%` },
           ]}
           numberOfLines={1}
@@ -500,44 +530,178 @@ function XLabels({ labels }: { labels: AxisLabel[] }) {
   );
 }
 
-function InsightsBody({
-  copy,
-  mean,
-  peak,
-  meanPercentile,
-  peakPercentile,
-  hint,
-  takeaway,
+function CategoryTag({ aqi, labels }: { aqi: number; labels: readonly string[] }) {
+  const index = aqiCategoryBinIndex(Math.round(aqi));
+  const band = AQI_CATEGORY_BANDS[index];
+  const label = labels[index];
+  if (!band || !label) return null;
+  return (
+    <View style={[styles.categoryTag, { backgroundColor: band.bg }]}>
+      <Text style={[styles.categoryTagText, { color: band.fg }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function StatBlock({
+  label,
+  aqi,
+  percentileLine,
+  categoryLabels,
 }: {
-  copy: AqiGraphCopy;
+  label: string;
+  aqi: number;
+  percentileLine: string | null;
+  categoryLabels: readonly string[];
+}) {
+  return (
+    <View style={styles.statBlock}>
+      <View style={styles.statLine}>
+        <Text style={styles.stat}>{label}</Text>
+        <CategoryTag aqi={aqi} labels={categoryLabels} />
+      </View>
+      {percentileLine ? <Text style={styles.percentileHint}>{percentileLine}</Text> : null}
+    </View>
+  );
+}
+
+type InsightModel = {
   mean: number | null;
   peak: number | null;
   meanPercentile: number | null;
   peakPercentile: number | null;
-  hint: string | null;
+  percentileLabel: ((percentile: number) => string) | null;
   takeaway: string | null;
-}) {
+};
+
+function InsightsBody({ copy, insight }: { copy: AqiGraphCopy; insight: InsightModel }) {
+  const { mean, peak, meanPercentile, peakPercentile, percentileLabel, takeaway } = insight;
   return (
     <View style={styles.insightsCopy}>
       {mean != null && peak != null ? (
-        <View style={styles.statRow}>
-          <Text style={styles.stat}>
-            {meanPercentile == null
-              ? copy.statMean(Math.round(mean))
-              : copy.statMeanPct(Math.round(mean), meanPercentile)}
-          </Text>
-          <Text style={styles.stat}>
-            {peakPercentile == null
-              ? copy.statPeak(Math.round(peak))
-              : copy.statPeakPct(Math.round(peak), peakPercentile)}
-          </Text>
+        <View style={styles.statStack}>
+          <StatBlock
+            label={copy.statMean(Math.round(mean))}
+            aqi={mean}
+            percentileLine={meanPercentile == null || percentileLabel == null ? null : percentileLabel(meanPercentile)}
+            categoryLabels={copy.categoryTagLabels}
+          />
+          <StatBlock
+            label={copy.statPeak(Math.round(peak))}
+            aqi={peak}
+            percentileLine={peakPercentile == null || percentileLabel == null ? null : percentileLabel(peakPercentile)}
+            categoryLabels={copy.categoryTagLabels}
+          />
         </View>
-      ) : null}
-      {hint != null && (meanPercentile != null || peakPercentile != null) ? (
-        <Text style={styles.percentileHint}>{hint}</Text>
       ) : null}
       {takeaway ? <Text style={styles.takeaway}>{takeaway}</Text> : null}
     </View>
+  );
+}
+
+type SelectOption = { value: string; label: string };
+
+type AnchorFrame = { x: number; y: number; width: number; height: number };
+
+function DropdownSelect({
+  label,
+  accessibilityLabel,
+  open,
+  options,
+  selected,
+  onOpen,
+  onClose,
+  onSelect,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  open: boolean;
+  options: SelectOption[];
+  selected: string;
+  onOpen: () => void;
+  onClose: () => void;
+  onSelect: (value: string) => void;
+}) {
+  const anchorRef = useRef<View>(null);
+  const [frame, setFrame] = useState<AnchorFrame | null>(null);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+
+  const toggle = () => {
+    if (open) {
+      onClose();
+      return;
+    }
+    anchorRef.current?.measureInWindow((x, y, width, height) => {
+      setFrame({ x, y, width, height });
+      onOpen();
+    });
+  };
+
+  const menuWidth = Math.max(176, frame?.width ?? 0);
+  const left = frame
+    ? Math.min(windowWidth - menuWidth - 12, Math.max(12, frame.x + frame.width - menuWidth))
+    : 12;
+  const belowTop = frame ? frame.y + frame.height + 4 : 0;
+  const spaceBelow = frame ? windowHeight - belowTop - 12 : 0;
+  const spaceAbove = frame ? frame.y - 12 : 0;
+  const openUp = spaceBelow < 160 && spaceAbove > spaceBelow;
+  const maxHeight = Math.max(96, Math.min(280, (openUp ? spaceAbove : spaceBelow) - 4));
+  const top = frame ? (openUp ? Math.max(12, frame.y - maxHeight - 4) : belowTop) : 0;
+
+  return (
+    <>
+      <View ref={anchorRef} collapsable={false}>
+        <Pressable
+          style={[styles.selectChip, open && styles.selectChipOpen]}
+          onPress={toggle}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          accessibilityState={{ expanded: open }}
+        >
+          <Text style={styles.selectChipText} numberOfLines={1}>
+            {label}
+          </Text>
+          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color={educationTheme.mutedColor} />
+        </Pressable>
+      </View>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+        <View style={styles.dropdownRoot}>
+          <Pressable style={styles.dropdownBackdrop} onPress={onClose} />
+          {frame ? (
+            <View style={[styles.dropdown, { top, left, width: menuWidth, maxHeight }]}>
+              <ScrollView bounces={false} style={{ maxHeight }}>
+                {options.map((option) => {
+                  const isSelected = option.value === selected;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      style={[styles.dropdownItem, isSelected && styles.dropdownItemSelected]}
+                      onPress={() => {
+                        onSelect(option.value);
+                        onClose();
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                    >
+                      <Text style={[styles.dropdownItemText, isSelected && styles.dropdownItemTextSelected]}>
+                        {option.label}
+                      </Text>
+                      {isSelected ? (
+                        <Ionicons name="checkmark" size={16} color={educationTheme.titleColor} />
+                      ) : (
+                        <View style={styles.dropdownCheckSpacer} />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -612,6 +776,10 @@ export function AqiGraphScreen({
   const segmentWidthSv = useSharedValue(0);
   const [page, setPage] = useState(INITIAL_RANGE);
   const [morph, setMorph] = useState<{ from: number; to: number } | null>(null);
+  const [monthKey, setMonthKey] = useState(PAST_30_DAYS);
+  const [monthViewYear, setMonthViewYear] = useState(() => new Date().getFullYear());
+  const [yearView, setYearView] = useState(() => new Date().getFullYear());
+  const [openSelect, setOpenSelect] = useState<null | 'month' | 'monthYear' | 'chartYear'>(null);
   const [segmentWidth, setSegmentWidth] = useState(0);
   const [plotWidth, setPlotWidth] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -666,10 +834,40 @@ export function AqiGraphScreen({
     }));
   }, [clarity, historyClarity, historyPurpleAir, purpleAir]);
 
-  const pastMonthKey = previousMonthKey();
+  const availableMonthKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const day of dailyHistory) {
+      const key = day.dayKey.slice(0, 7);
+      if (key.length === 7) keys.add(key);
+    }
+    return [...keys].sort();
+  }, [dailyHistory]);
+
+  const availableYears = useMemo(() => {
+    const years = new Set<number>();
+    for (const key of availableMonthKeys) years.add(Number(key.slice(0, 4)));
+    return [...years].filter((year) => Number.isFinite(year)).sort((a, b) => a - b);
+  }, [availableMonthKeys]);
+
+  useEffect(() => {
+    if (monthKey === PAST_30_DAYS || availableMonthKeys.length === 0) return;
+    const currentKey = monthKeyFromDate(new Date());
+    if (availableMonthKeys.includes(monthKey) && monthKey !== currentKey) return;
+    setMonthKey(PAST_30_DAYS);
+  }, [availableMonthKeys, monthKey]);
+
+  useEffect(() => {
+    if (availableYears.length === 0) return;
+    if (!availableYears.includes(yearView)) setYearView(availableYears[availableYears.length - 1] ?? yearView);
+    if (!availableYears.includes(monthViewYear)) {
+      setMonthViewYear(availableYears[availableYears.length - 1] ?? monthViewYear);
+    }
+  }, [availableYears, monthViewYear, yearView]);
+
   const monthSeries = useMemo<SeriesPoint[]>(() => {
     const byDay = new Map(dailyHistory.map((day) => [day.dayKey, day]));
-    return enumerateDaysInMonth(pastMonthKey).map((dayKey) => {
+    const dayKeys = monthKey === PAST_30_DAYS ? past30DayKeys() : enumerateDaysInMonth(monthKey);
+    return dayKeys.map((dayKey) => {
       const day = byDay.get(dayKey);
       return {
         key: dayKey,
@@ -677,23 +875,23 @@ export function AqiGraphScreen({
         pm25: day?.pm25 ?? null,
       };
     });
-  }, [dailyHistory, pastMonthKey]);
+  }, [dailyHistory, monthKey]);
 
   const yearSeries = useMemo<SeriesPoint[]>(() => {
     const now = new Date();
-    const year = now.getFullYear();
+    const lastMonth = yearView === now.getFullYear() ? now.getMonth() : 11;
     const points: SeriesPoint[] = [];
-    for (let monthIndex = 0; monthIndex <= now.getMonth(); monthIndex += 1) {
-      const monthKey = `${year}-${`${monthIndex + 1}`.padStart(2, '0')}`;
-      const days = dailyHistory.filter((day) => day.dayKey.startsWith(monthKey));
+    for (let monthIndex = 0; monthIndex <= lastMonth; monthIndex += 1) {
+      const key = `${yearView}-${`${monthIndex + 1}`.padStart(2, '0')}`;
+      const days = dailyHistory.filter((day) => day.dayKey.startsWith(`${key}-`));
       points.push({
-        key: monthKey,
+        key,
         aqi: average(days.map((day) => day.aqi)),
         pm25: average(days.map((day) => day.pm25).filter((value): value is number => value != null)),
       });
     }
     return points;
-  }, [dailyHistory]);
+  }, [dailyHistory, yearView]);
 
   const decadeSeries = useMemo<SeriesPoint[]>(() => {
     const byYear = new Map<number, { aqi: number[]; pm25: number[] }>();
@@ -732,12 +930,17 @@ export function AqiGraphScreen({
     [axisMax],
   );
 
-  const pastMonthDate = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+  const selectedMonth = parseMonthKey(monthKey);
   const rangeTitles = [copy.rangeDay, copy.rangeMonth, copy.rangeYear, copy.rangeDecade];
   const rangeNotes = [
     copy.rollingSectionSub,
-    copy.previousMonthBlurb(copy.monthLabels[pastMonthDate.getMonth()] ?? '', pastMonthDate.getFullYear()),
-    copy.yearlySectionSub(new Date().getFullYear()),
+    monthKey === PAST_30_DAYS
+      ? copy.past30Blurb
+      : copy.previousMonthBlurb(
+          selectedMonth ? (copy.monthLabels[selectedMonth.monthIndex] ?? '') : '',
+          selectedMonth?.year ?? monthViewYear,
+        ),
+    copy.yearlySectionSub(yearView),
     copy.pm25TrendSectionSub,
   ];
 
@@ -762,13 +965,18 @@ export function AqiGraphScreen({
       text: formatHourLabel(hour),
     }));
     const monthLast = monthSeries.length - 1;
+    const rolling = monthKey === PAST_30_DAYS;
     const month: AxisLabel[] = monthSeries.flatMap((point, index) => {
       const dayNumber = index + 1;
       const isLast = index === monthLast;
+      const onStep = rolling ? index % 5 === 0 : dayNumber === 1 || dayNumber % 5 === 0;
       const crowdedByLast = !isLast && monthLast >= 4 && monthLast - index <= 2 && (monthLast + 1) % 5 !== 0;
       if (crowdedByLast) return [];
-      if (dayNumber !== 1 && dayNumber % 5 !== 0 && !isLast) return [];
-      return [{ key: point.key, position: linePosition(index, monthSeries.length), text: String(dayNumber) }];
+      if (!onStep && !isLast) return [];
+      const text = rolling
+        ? `${Number(point.key.slice(5, 7))}/${Number(point.key.slice(8, 10))}`
+        : String(dayNumber);
+      return [{ key: point.key, position: linePosition(index, monthSeries.length), text, wide: rolling }];
     });
     const yearLast = yearSeries.length - 1;
     const year: AxisLabel[] = yearSeries.flatMap((point, index) => {
@@ -779,7 +987,7 @@ export function AqiGraphScreen({
         {
           key: point.key,
           position: linePosition(index, yearSeries.length),
-          text: copy.monthLabels[index] ?? point.key,
+          text: copy.monthLabels[Number(point.key.slice(5, 7)) - 1] ?? point.key,
         },
       ];
     });
@@ -789,9 +997,9 @@ export function AqiGraphScreen({
       text: point.key.slice(2),
     }));
     return [day, month, year, decade];
-  }, [copy.monthLabels, decadeSeries, monthSeries, yearSeries]);
+  }, [copy.monthLabels, decadeSeries, monthKey, monthSeries, yearSeries]);
 
-  const foundMonth = yearSeries.findIndex((point) => point.key === pastMonthKey);
+  const foundMonth = yearSeries.findIndex((point) => point.key === monthKey);
   const monthIndexOnYear = foundMonth >= 0 ? foundMonth : Math.max(0, yearSeries.length - 1);
   const seriesCountsRef = useRef([daySeries.length, monthSeries.length, yearSeries.length, decadeSeries.length]);
   seriesCountsRef.current = [daySeries.length, monthSeries.length, yearSeries.length, decadeSeries.length];
@@ -809,7 +1017,13 @@ export function AqiGraphScreen({
       { means: peerStats.yearMeans, peaks: peerStats.yearPeaks },
       { means: [] as number[], peaks: [] as number[] },
     ];
-    const hints = [copy.percentileHintDay, copy.percentileHintMonth, copy.percentileHintYear, null];
+    const percentileLabels = [
+      copy.percentileCleanestDay,
+      copy.percentileCleanestMonth,
+      copy.percentileCleanestYear,
+      null,
+    ];
+    const currentYear = new Date().getFullYear();
     return ranges.map((points, index) => {
       const values = points.map((point) => point.aqi).filter((value): value is number => value != null);
       const mean = average(values);
@@ -818,26 +1032,32 @@ export function AqiGraphScreen({
       let takeaway: string | null = null;
       if (index === 0) {
         takeaway = dayTakeaway(daySlots, copy, language);
-      } else {
-        const direction = trendDirection(points.map((point) => point.aqi));
-        if (direction != null && index === 1) {
-          takeaway = direction === 'up' ? copy.trendMonthUp : direction === 'down' ? copy.trendMonthDown : copy.trendMonthFlat;
-        } else if (direction != null && index === 2) {
-          takeaway = direction === 'up' ? copy.trendYearUp : direction === 'down' ? copy.trendYearDown : copy.trendYearFlat;
-        } else if (direction != null) {
-          takeaway = direction === 'up' ? copy.trendDecadeUp : direction === 'down' ? copy.trendDecadeDown : copy.trendDecadeFlat;
+      } else if (index === 1 && mean != null) {
+        const similarTarget = monthKey === PAST_30_DAYS ? monthKeyFromDate(new Date()) : monthKey;
+        const similarKey = mostSimilarMonthKey(similarTarget, mean, dailyHistory);
+        const similar = similarKey ? parseMonthKey(similarKey) : null;
+        const similarName = similar ? copy.monthNames[similar.monthIndex] : null;
+        if (similar && similarName) {
+          takeaway =
+            monthKey === PAST_30_DAYS
+              ? copy.past30MostSimilar(similarName, similar.year)
+              : copy.monthMostSimilar(similarName, similar.year);
         }
+      } else if (index === 2 && values.length > 0) {
+        takeaway = yearSeasonTakeaway(points, yearView, copy, currentYear);
+      } else if (index === 3 && values.length > 0) {
+        takeaway = copy.decadeLevel;
       }
       return {
         mean,
         peak,
         meanPercentile: mean == null ? null : sameOrBetterPercent(mean, sample.means),
         peakPercentile: peak == null ? null : sameOrBetterPercent(peak, sample.peaks),
-        hint: hints[index] ?? null,
+        percentileLabel: percentileLabels[index] ?? null,
         takeaway,
       };
     });
-  }, [copy, daySeries, decadeSeries, language, monthSeries, peerStats, yearSeries]);
+  }, [copy, dailyHistory, daySeries, decadeSeries, language, monthKey, monthSeries, peerStats, yearSeries, yearView]);
 
   const activeInsight = insights[page];
   const activeValues = (series[page] ?? []).map((point) => point.aqi);
@@ -920,6 +1140,53 @@ export function AqiGraphScreen({
     },
     [segmentWidthSv],
   );
+
+  const chooseMonthYear = useCallback(
+    (year: number) => {
+      setMonthViewYear(year);
+      setMonthKey((current) => {
+        const now = new Date();
+        const currentKey = monthKeyFromDate(now);
+        if (current === PAST_30_DAYS && year === now.getFullYear()) return PAST_30_DAYS;
+        const months = completeMonthKeys(availableMonthKeys, year, currentKey);
+        if (months.length === 0) return year === now.getFullYear() ? PAST_30_DAYS : current;
+        const parsed = parseMonthKey(current);
+        const sameMonth = parsed ? `${year}-${String(parsed.monthIndex + 1).padStart(2, '0')}` : null;
+        if (sameMonth && months.includes(sameMonth)) return sameMonth;
+        return months[months.length - 1] ?? current;
+      });
+    },
+    [availableMonthKeys],
+  );
+
+  const currentMonthKey = monthKeyFromDate(new Date());
+  const monthMenuOptions: SelectOption[] = [
+    { value: PAST_30_DAYS, label: copy.past30Days },
+    ...completeMonthKeys(availableMonthKeys, monthViewYear, currentMonthKey)
+      .reverse()
+      .map((key) => {
+      const parsed = parseMonthKey(key);
+      return { value: key, label: parsed ? (copy.monthNames[parsed.monthIndex] ?? key) : key };
+    }),
+  ];
+  const yearMenuOptions: SelectOption[] = [...availableYears]
+    .reverse()
+    .map((year) => ({ value: String(year), label: String(year) }));
+  const monthChipLabel =
+    monthKey === PAST_30_DAYS
+      ? copy.past30Days
+      : selectedMonth
+        ? (copy.monthLabels[selectedMonth.monthIndex] ?? monthKey)
+        : monthKey;
+  const selectMonthOption = (value: string) => {
+    setMonthKey(value);
+    if (value === PAST_30_DAYS) {
+      setMonthViewYear(new Date().getFullYear());
+      return;
+    }
+    const parsed = parseMonthKey(value);
+    if (parsed) setMonthViewYear(parsed.year);
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -1071,19 +1338,58 @@ export function AqiGraphScreen({
           </View>
 
           <View style={styles.insights}>
-            <Text style={styles.insightsLabel}>{copy.insightsTitle}</Text>
+            <View style={styles.insightsHeader}>
+              <Text style={styles.insightsLabel}>{copy.insightsTitle}</Text>
+              {page === 1 ? (
+                <View style={styles.insightsSelects}>
+                  <DropdownSelect
+                    label={monthChipLabel}
+                    accessibilityLabel={`${copy.selectMonth}, ${monthChipLabel}`}
+                    open={openSelect === 'month'}
+                    options={monthMenuOptions}
+                    selected={monthKey}
+                    onOpen={() => setOpenSelect('month')}
+                    onClose={() => setOpenSelect(null)}
+                    onSelect={selectMonthOption}
+                  />
+                  {yearMenuOptions.length > 0 ? (
+                    <DropdownSelect
+                      label={String(monthViewYear)}
+                      accessibilityLabel={`${copy.selectYear}, ${monthViewYear}`}
+                      open={openSelect === 'monthYear'}
+                      options={yearMenuOptions}
+                      selected={String(monthViewYear)}
+                      onOpen={() => setOpenSelect('monthYear')}
+                      onClose={() => setOpenSelect(null)}
+                      onSelect={(value) => chooseMonthYear(Number(value))}
+                    />
+                  ) : null}
+                </View>
+              ) : page === 2 && yearMenuOptions.length > 0 ? (
+                <DropdownSelect
+                  label={String(yearView)}
+                  accessibilityLabel={`${copy.selectYear}, ${yearView}`}
+                  open={openSelect === 'chartYear'}
+                  options={yearMenuOptions}
+                  selected={String(yearView)}
+                  onOpen={() => setOpenSelect('chartYear')}
+                  onClose={() => setOpenSelect(null)}
+                  onSelect={(value) => setYearView(Number(value))}
+                />
+              ) : null}
+            </View>
             <View style={styles.insightsBody}>
               {morph && insights[morph.from] && activeInsight ? (
                 <>
                   <Crossfade progress={morphSv} incoming={false} fadeOutEnd={0.38} fadeInStart={0.42}>
-                    <InsightsBody copy={copy} {...insights[morph.from]} />
+                    <InsightsBody copy={copy} insight={insights[morph.from]} />
                   </Crossfade>
                   <Crossfade progress={morphSv} incoming fadeOutEnd={0.38} fadeInStart={0.42}>
-                    <InsightsBody copy={copy} {...activeInsight} />
+                    <InsightsBody copy={copy} insight={activeInsight} />
                   </Crossfade>
                 </>
               ) : activeInsight ? (
-                <InsightsBody copy={copy} {...activeInsight} />
+                <InsightsBody copy={copy} insight={activeInsight} />
               ) : null}
             </View>
           </View>
@@ -1240,6 +1546,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: educationTheme.mutedColor,
   },
+  xLabelWide: {
+    width: 44,
+    marginLeft: -22,
+  },
   xLabelStart: {
     left: 0,
     marginLeft: 0,
@@ -1250,6 +1560,9 @@ const styles = StyleSheet.create({
     marginLeft: 0,
     width: 36,
     textAlign: 'right',
+  },
+  xLabelEndWide: {
+    width: 44,
   },
   loadingRow: {
     flexDirection: 'row',
@@ -1274,9 +1587,16 @@ const styles = StyleSheet.create({
   insights: {
     paddingHorizontal: 22,
     paddingTop: 14,
-    gap: 6,
+    gap: 8,
+  },
+  insightsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   insightsLabel: {
+    flexShrink: 1,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '600',
@@ -1284,17 +1604,51 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: educationTheme.mutedColor,
   },
+  insightsSelects: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  selectChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingLeft: 8,
+    paddingRight: 5,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: educationTheme.cardBorderColor,
+  },
+  selectChipOpen: {
+    borderColor: educationTheme.titleColor,
+  },
+  selectChipText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: educationTheme.titleColor,
+    fontVariant: ['tabular-nums'],
+  },
   insightsBody: {
-    minHeight: 128,
+    minHeight: 156,
     position: 'relative',
   },
   insightsCopy: {
-    gap: 6,
+    gap: 12,
   },
-  statRow: {
+  statStack: {
+    gap: 12,
+  },
+  statBlock: {
+    gap: 2,
+  },
+  statLine: {
     flexDirection: 'row',
+    alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 14,
+    gap: 8,
   },
   stat: {
     fontSize: 15,
@@ -1302,6 +1656,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: educationTheme.titleColor,
     fontVariant: ['tabular-nums'],
+  },
+  categoryTag: {
+    borderRadius: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(15, 23, 42, 0.18)',
+  },
+  categoryTagText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
   },
   percentileHint: {
     fontSize: 12,
@@ -1314,5 +1680,46 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     fontWeight: '500',
     color: educationTheme.titleColor,
+  },
+  dropdownRoot: {
+    flex: 1,
+  },
+  dropdownBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 1,
+  },
+  dropdown: {
+    position: 'absolute',
+    zIndex: 2,
+    backgroundColor: educationTheme.cardBackground,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: educationTheme.cardBorderColor,
+    overflow: 'hidden',
+    ...educationTheme.shadow,
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  dropdownItemSelected: {
+    backgroundColor: educationTheme.innerSurface,
+  },
+  dropdownItemText: {
+    flexShrink: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+    color: educationTheme.titleColor,
+  },
+  dropdownItemTextSelected: {
+    fontWeight: '700',
+  },
+  dropdownCheckSpacer: {
+    width: 16,
   },
 });

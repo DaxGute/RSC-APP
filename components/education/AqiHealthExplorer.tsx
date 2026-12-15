@@ -200,15 +200,16 @@ export function AqiHealthExplorer({ copy, onScrubbingChange }: AqiHealthExplorer
 
   return (
     <View style={styles.root}>
-      <View style={[styles.hero, { backgroundColor: `${category.bg}12` }]}>
+      <View style={styles.hero}>
         <View style={styles.heroTop}>
           <Text style={styles.heroAqiValue}>{aqi}</Text>
           <Text style={styles.heroAqiUnit}>AQI</Text>
-          <View style={[styles.categoryBadge, { backgroundColor: category.bg }]}>
-            <Text style={[styles.categoryBadgeText, { color: category.fg }]} numberOfLines={2}>
-              {categoryLabel}
-            </Text>
-          </View>
+        </View>
+        <View style={styles.categoryRow}>
+          <View style={[styles.categorySwatch, { backgroundColor: category.bg }]} />
+          <Text style={styles.categoryLabel} numberOfLines={2}>
+            {categoryLabel}
+          </Text>
         </View>
         <Text style={styles.heroPm25}>{pm25Label}</Text>
       </View>
@@ -320,44 +321,50 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   hero: {
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 4,
+    gap: 2,
   },
   heroTop: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    alignItems: 'flex-end',
+    gap: 6,
   },
   heroAqiValue: {
-    fontSize: 36,
-    fontWeight: '800',
+    fontSize: 48,
+    fontWeight: '700',
     color: educationTheme.titleColor,
-    letterSpacing: -0.5,
+    letterSpacing: -1.5,
+    lineHeight: 52,
   },
   heroAqiUnit: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.8,
     color: educationTheme.mutedColor,
-    marginTop: 10,
+    marginBottom: 8,
   },
-  categoryBadge: {
-    marginLeft: 'auto',
-    maxWidth: '46%',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
   },
-  categoryBadgeText: {
-    fontSize: 12,
-    fontWeight: '800',
-    textAlign: 'center',
+  categorySwatch: {
+    width: 10,
+    height: 10,
+  },
+  categoryLabel: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+    color: educationTheme.titleColor,
   },
   heroPm25: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
+    letterSpacing: 0.15,
     color: educationTheme.mutedColor,
+    marginTop: 2,
   },
   sliderBlock: {
     gap: 6,
@@ -443,14 +450,9 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   citationMarker: {
-    fontSize: 10.5,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '600',
     color: educationTheme.citationAccentColor,
-    backgroundColor: 'rgba(37, 99, 235, 0.08)',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-    overflow: 'hidden',
     lineHeight: 14,
   },
   impactValues: {
@@ -458,9 +460,9 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   primaryEstimate: {
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   primaryEstimateMuted: {
     opacity: 0.45,

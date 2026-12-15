@@ -28,24 +28,25 @@ export type AqiGraphCopy = {
   statMean: (value: number) => string;
   statPeak: (value: number) => string;
   statPm25: (value: number) => string;
-  statMeanPct: (value: number, percentile: number) => string;
-  statPeakPct: (value: number, percentile: number) => string;
-  /** Shown under mean/peak when a percentile is present. */
-  percentileHintDay: string;
-  percentileHintMonth: string;
-  percentileHintYear: string;
+  /** Percentile line under mean and peak, e.g. "85% of the cleanest days". */
+  percentileCleanestDay: (percentile: number) => string;
+  percentileCleanestMonth: (percentile: number) => string;
+  percentileCleanestYear: (percentile: number) => string;
+  /** Short AQI category names for the stat tag, index-aligned with EPA bands. */
+  categoryTagLabels: AqiGraphCategoryLabels;
   dayLowestAround: (when: string) => string;
-  dayAvoidBetween: (start: string, end: string) => string;
-  dayAvoidAround: (when: string) => string;
-  trendMonthUp: string;
-  trendMonthDown: string;
-  trendMonthFlat: string;
-  trendYearUp: string;
-  trendYearDown: string;
-  trendYearFlat: string;
-  trendDecadeUp: string;
-  trendDecadeDown: string;
-  trendDecadeFlat: string;
+  monthMostSimilar: (month: string, year: number) => string;
+  past30Days: string;
+  past30Blurb: string;
+  past30MostSimilar: (month: string, year: number) => string;
+  yearWinterTypical: string;
+  yearSummerUnusual: string;
+  yearSummerUnusualIn: (year: number) => string;
+  decadeLevel: string;
+  selectMonth: string;
+  selectYear: string;
+  /** Full month names for sentences. Index 0 is January. */
+  monthNames: readonly string[];
   previousMonthBlurb: (month: string, year: number) => string;
   /** Singular unit for each range, index-aligned with day, month, year, decade. */
   rangeUnitSingular: readonly [string, string, string, string];
@@ -117,6 +118,36 @@ const MONTH_LABELS_ES = [
   'Dic',
 ] as const;
 
+const MONTH_NAMES_EN = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+const MONTH_NAMES_ES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+] as const;
+
 /** English and Spanish strings for the AQI Graph tab. */
 export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
   en: {
@@ -135,23 +166,22 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     statMean: (value) => `Mean ${value}`,
     statPeak: (value) => `Peak ${value}`,
     statPm25: (value) => `PM2.5 ${value} µg/m³`,
-    statMeanPct: (value, percentile) => `Mean ${value} · ${percentile}%`,
-    statPeakPct: (value, percentile) => `Peak ${value} · ${percentile}%`,
-    percentileHintDay: 'of days this clean or cleaner',
-    percentileHintMonth: 'of months this clean or cleaner',
-    percentileHintYear: 'of years this clean or cleaner',
-    dayLowestAround: (when) => `AQI is lowest around ${when}.`,
-    dayAvoidBetween: (start, end) => `Avoid outdoors between ${start} and ${end}.`,
-    dayAvoidAround: (when) => `Avoid outdoors around ${when}.`,
-    trendMonthUp: 'AQI rose through the month.',
-    trendMonthDown: 'AQI fell through the month.',
-    trendMonthFlat: 'AQI held steady through the month.',
-    trendYearUp: 'AQI rose through the year.',
-    trendYearDown: 'AQI fell through the year.',
-    trendYearFlat: 'AQI held steady through the year.',
-    trendDecadeUp: 'AQI rose across the decade.',
-    trendDecadeDown: 'AQI fell across the decade.',
-    trendDecadeFlat: 'AQI held steady across the decade.',
+    percentileCleanestDay: (percentile) => `${percentile}% of the cleanest days`,
+    percentileCleanestMonth: (percentile) => `${percentile}% of the cleanest months`,
+    percentileCleanestYear: (percentile) => `${percentile}% of the cleanest years`,
+    categoryTagLabels: ['Good', 'Moderate', 'Sensitive', 'Unhealthy', 'Very Unhealthy', 'Hazardous'],
+    dayLowestAround: (when) => `For this week, the lowest is around ${when}.`,
+    monthMostSimilar: (month, year) => `This month is most similar to ${month} ${year}.`,
+    past30Days: 'Past 30 Days',
+    past30Blurb: 'Daily average AQI for the past 30 days.',
+    past30MostSimilar: (month, year) => `The past 30 days are most similar to ${month} ${year}.`,
+    yearWinterTypical: 'Air quality is typically worse during winter months.',
+    yearSummerUnusual: 'Unusually, air quality is worse during the summer this past year.',
+    yearSummerUnusualIn: (year) => `Unusually, air quality was worse during the summer in ${year}.`,
+    decadeLevel: 'Air quality in SSF has stayed roughly level over the past decade.',
+    selectMonth: 'Month',
+    selectYear: 'Year',
+    monthNames: MONTH_NAMES_EN,
     previousMonthBlurb: (month, year) => `Daily average AQI for ${month} ${year}.`,
     rangeUnitSingular: ['hour', 'day', 'month', 'year'],
     rangeUnitPlural: ['hours', 'days', 'months', 'years'],
@@ -189,8 +219,7 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
       'Big picture AQI in San Francisco. Research produced by Stanford\'s Canon Pham.',
     pm25TrendSectionLabel: 'Section 4',
     pm25TrendSectionTitle: 'AQI over time (2016–2025)',
-    pm25TrendSectionSub:
-      'Monthly average AQI, 2016–2025. Spikes track major wildfire smoke.',
+    pm25TrendSectionSub: 'Monthly average AQI, 2016–2025.',
     pm25TrendLegend: 'Monthly avg AQI — EPA',
     aqiCategoryAxisLabels: ['Good', 'Moderate', 'USG', 'Unhealthy', 'Very Unh.', 'Hazardous'],
     industrySectionLabel: 'Section 5',
@@ -222,23 +251,22 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     statMean: (value) => `Media ${value}`,
     statPeak: (value) => `Máximo ${value}`,
     statPm25: (value) => `PM2.5 ${value} µg/m³`,
-    statMeanPct: (value, percentile) => `Media ${value} · ${percentile}%`,
-    statPeakPct: (value, percentile) => `Máximo ${value} · ${percentile}%`,
-    percentileHintDay: 'de los días así de limpios o más',
-    percentileHintMonth: 'de los meses así de limpios o más',
-    percentileHintYear: 'de los años así de limpios o más',
-    dayLowestAround: (when) => `El AQI es más bajo alrededor de las ${when}.`,
-    dayAvoidBetween: (start, end) => `Evita estar al aire libre entre las ${start} y las ${end}.`,
-    dayAvoidAround: (when) => `Evita estar al aire libre alrededor de las ${when}.`,
-    trendMonthUp: 'El AQI subió durante el mes.',
-    trendMonthDown: 'El AQI bajó durante el mes.',
-    trendMonthFlat: 'El AQI se mantuvo estable durante el mes.',
-    trendYearUp: 'El AQI subió durante el año.',
-    trendYearDown: 'El AQI bajó durante el año.',
-    trendYearFlat: 'El AQI se mantuvo estable durante el año.',
-    trendDecadeUp: 'El AQI subió a lo largo de la década.',
-    trendDecadeDown: 'El AQI bajó a lo largo de la década.',
-    trendDecadeFlat: 'El AQI se mantuvo estable a lo largo de la década.',
+    percentileCleanestDay: (percentile) => `${percentile}% de los días más limpios`,
+    percentileCleanestMonth: (percentile) => `${percentile}% de los meses más limpios`,
+    percentileCleanestYear: (percentile) => `${percentile}% de los años más limpios`,
+    categoryTagLabels: ['Bueno', 'Moderado', 'Sensibles', 'Insalubre', 'Muy insalubre', 'Peligroso'],
+    dayLowestAround: (when) => `Esta semana, el nivel más bajo es alrededor de las ${when}.`,
+    monthMostSimilar: (month, year) => `Este mes se parece más a ${month} de ${year}.`,
+    past30Days: 'Últimos 30 días',
+    past30Blurb: 'AQI diario promedio de los últimos 30 días.',
+    past30MostSimilar: (month, year) => `Los últimos 30 días se parecen más a ${month} de ${year}.`,
+    yearWinterTypical: 'La calidad del aire suele ser peor en los meses de invierno.',
+    yearSummerUnusual: 'Inusualmente, la calidad del aire es peor en verano este último año.',
+    yearSummerUnusualIn: (year) => `Inusualmente, la calidad del aire fue peor en el verano de ${year}.`,
+    decadeLevel: 'La calidad del aire en SSF se ha mantenido bastante estable durante la última década.',
+    selectMonth: 'Mes',
+    selectYear: 'Año',
+    monthNames: MONTH_NAMES_ES,
     previousMonthBlurb: (month, year) => `AQI diario promedio de ${month} de ${year}.`,
     rangeUnitSingular: ['hora', 'día', 'mes', 'año'],
     rangeUnitPlural: ['horas', 'días', 'meses', 'años'],
@@ -276,8 +304,7 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
       'Panorama general del AQI en San Francisco. Investigación realizada por Canon Pham de Stanford.',
     pm25TrendSectionLabel: 'Sección 4',
     pm25TrendSectionTitle: 'AQI a lo largo del tiempo (2016–2025)',
-    pm25TrendSectionSub:
-      'AQI promedio mensual, 2016–2025. Los picos siguen al humo de incendios.',
+    pm25TrendSectionSub: 'AQI promedio mensual, 2016–2025.',
     pm25TrendLegend: 'AQI promedio mensual — EPA',
     aqiCategoryAxisLabels: ['Bueno', 'Moderado', 'Sensibles', 'Insalubre', 'Muy Ins.', 'Peligroso'],
     industrySectionLabel: 'Sección 5',
