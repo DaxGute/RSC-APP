@@ -40,6 +40,7 @@ import {
   type DaySensorCatalogEntry,
 } from '../../lib/map/daySensorCatalog';
 import type { MapSensorMarker, SensorPoint } from '../../lib/map/sensorTypes';
+import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../shell/GlobalLanguageSwitch';
 import { AlertLocationSelectionBanner } from './panel/AlertLocationSelectionBanner';
 import { AqiPanel } from './panel/AqiPanel';
 import { MapScaleActions, SsfMap, type SsfMapHandle } from './SsfMap';
@@ -68,11 +69,11 @@ const CALLOUT_WIDTH = 300;
 const CALLOUT_HEIGHT_ESTIMATE = 620;
 const CALLOUT_SCREEN_GUTTER = 12;
 /**
- * Left map controls (alert, model, zoom) measured from `MapScaleActions`:
- * 8px below the status inset, two 34px pills, 6px gaps, and a 65px zoom pill.
+ * Left map controls (alert, zoom) measured from `MapScaleActions`:
+ * 8px below the status inset, one 34px pill, a 6px gap, and a 65px zoom pill.
  * Callouts placed above a pin must clear this stack on both platforms.
  */
-const MAP_CONTROL_STACK_HEIGHT = 8 + 34 + 6 + 34 + 6 + 65 + 12;
+const MAP_CONTROL_STACK_HEIGHT = 8 + 34 + 6 + 65 + 12;
 /** Tab bar (78) plus the timeline chart, tick labels, and hint. */
 const MAP_BOTTOM_CHROME_HEIGHT = 78 + 72 + 48;
 /** Ignore map taps shortly after AqiPanel / callout touch (shared with SsfMap). */
@@ -234,7 +235,6 @@ export type SsfAirQualityScreenProps = {
   insufficientData: boolean;
   averageAqiTimeseries: Array<{ time: string; avgAqi: number }>;
   modelProjectionOpen: boolean;
-  onModelProjectionOpenChange: (open: boolean) => void;
 };
 
 /** Composes map, Day/Month filter menus, bottom scrub chart, and alert-location picking. */
@@ -254,7 +254,6 @@ export function SsfAirQualityScreen({
   insufficientData,
   averageAqiTimeseries,
   modelProjectionOpen,
-  onModelProjectionOpenChange,
 }: SsfAirQualityScreenProps) {
   const { language } = useAppLanguage();
   const content = mapScreenContent[language];
@@ -295,10 +294,6 @@ export function SsfAirQualityScreen({
   const lastPanelTouchMsRef = useRef(0);
   const [mapZoomState, setMapZoomState] = useState({ canZoomIn: true, canZoomOut: true });
   const [openReminderModalSignal, setOpenReminderModalSignal] = useState(0);
-  const [modelProjectionPending, setModelProjectionPending] = useState(false);
-  useEffect(() => {
-    if (!modelProjectionOpen) setModelProjectionPending(false);
-  }, [modelProjectionOpen]);
   /** Alert button with no saved pin: user must tap map; next tap sets coords and opens reminder modal. */
   const [isSelectingAlertLocation, setIsSelectingAlertLocation] = useState(false);
   const pendingOpenReminderRef = useRef(false);
@@ -370,28 +365,6 @@ export function SsfAirQualityScreen({
     }
     prevIsSelectedDateTodayRef.current = isSelectedDateToday;
   }, [isSelectedDateToday, onTimelineIndexChange, timelineIndex, timelineTimesAsc, todayTimelineTimesAsc]);
-
-  /** Reset Day filter to Today and jump timeline to the newest reading. */
-  const goToTodayLatestReading = useCallback(() => {
-    setPendingNoDataBucketTime(null);
-    setTimeFilterMode('Day');
-    setSelectedDayLabel('Today');
-    dayLoadGenRef.current += 1;
-    setPastDayAverageAqiTimeseries([]);
-    setPastDayPurpleAir([]);
-    setPastDayClarity([]);
-    setDayPastRowsLoading(false);
-    if (timelineTimesAsc.length > 0) {
-      const latestTimelineIso = [...timelineTimesAsc]
-        .filter((iso) => Number.isFinite(new Date(iso).getTime()))
-        .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
-        .at(-1);
-      if (latestTimelineIso) {
-        const latestSourceIndex = timelineTimesAsc.findIndex((iso) => iso === latestTimelineIso);
-        if (latestSourceIndex >= 0) onTimelineIndexChange(latestSourceIndex);
-      }
-    }
-  }, [onTimelineIndexChange, timelineTimesAsc]);
 
   const { reminder, setReminder, clearReminder, isReminderForCoordinate } = useAirQualityReminder(
     sensors,
@@ -1056,34 +1029,6 @@ export function SsfAirQualityScreen({
       : sensors;
   const mapKriging = showInsufficientOverlay ? [] : kriging;
 
-  /** Model requires live Today + kriging; parent opens ModelProjectionMap when gates pass. */
-  const handleModelingPress = useCallback(() => {
-    closeTimeFilterMenuRef.current();
-    setTimeFilterMenuOpen(false);
-    setDayMenuOpen(false);
-    setMonthMenuOpen(false);
-    goToTodayLatestReading();
-    setModelProjectionPending(true);
-  }, [goToTodayLatestReading]);
-
-  useEffect(() => {
-    if (!modelProjectionPending) return;
-    if (timeFilterMode !== 'Day' || selectedDayLabel !== 'Today') return;
-    if (!viewingLive || timelineLoading || loading) return;
-    if (mapKriging.length === 0) return;
-    setModelProjectionPending(false);
-    onModelProjectionOpenChange(true);
-  }, [
-    loading,
-    mapKriging.length,
-    modelProjectionPending,
-    onModelProjectionOpenChange,
-    selectedDayLabel,
-    timeFilterMode,
-    timelineLoading,
-    viewingLive,
-  ]);
-
   // Drop any open sensor callout when entering an empty-map state, since the
   // pin it referenced is no longer on screen.
   useEffect(() => {
@@ -1198,6 +1143,7 @@ export function SsfAirQualityScreen({
             <SsfMap
               ref={mapRef}
               sensors={mapSensors}
+              heatmapSensors={sensors}
               kriging={mapKriging}
               mapRegion={mapRegion}
               onPanelTouch={markPanelTouch}
@@ -1270,7 +1216,6 @@ export function SsfAirQualityScreen({
             {!modelProjectionOpen && !isSelectingAlertLocation ? (
               <MapScaleActions
                 onNotificationPress={focusNotificationLocation}
-                onModelingPress={handleModelingPress}
                 onZoomIn={() => mapRef.current?.zoomIn()}
                 onZoomOut={() => mapRef.current?.zoomOut()}
                 canZoomIn={mapZoomState.canZoomIn}
@@ -1298,7 +1243,7 @@ export function SsfAirQualityScreen({
             style={[
               styles.calendarBtnWrap,
               {
-                top: Math.max(insets.top, 6),
+                top: insets.top + GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
                 left: 0,
                 right: Math.max(insets.right + 8, 8),
                 bottom: 0,

@@ -19,6 +19,8 @@ import {
 import Mapbox from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../../shell/GlobalLanguageSwitch';
+
 import { useAppLanguage } from '../../../contexts/LanguageProvider';
 import { KrigingHeatmapLayer } from '../KrigingHeatmapLayer';
 import { MapScaleActions } from '../SsfMap';
@@ -66,7 +68,7 @@ import type { SensorPoint } from '../../../lib/map/sensorTypes';
 /** Matches `App.tsx` tab bar — overlay sits above the tab bar. */
 const ROOT_TAB_BAR_RESERVED_HEIGHT = 78;
 const ROOT_TAB_BAR_TOP_RADIUS = 16;
-/** Below language switch (190) and tab bar (200). */
+/** Below the root tab bar (200). The language pill is a later root sibling and paints above this overlay. */
 const MODEL_PROJECTION_OVERLAY_Z_INDEX = 150;
 
 /** Wired from App.tsx when the map tab Model button opens the projection overlay. */
@@ -374,7 +376,7 @@ export function ModelProjectionMap({
   return (
     <View style={styles.overlay} pointerEvents="box-none">
       <View style={styles.root} pointerEvents="auto">
-        <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) + 4 }]}>
+        <View style={[styles.header, { paddingTop: insets.top + GLOBAL_LANGUAGE_SWITCH_CLEARANCE }]}>
           <View style={styles.headerTextCol}>
             <View style={styles.titleRow}>
               <View style={styles.experimentalBadge}>

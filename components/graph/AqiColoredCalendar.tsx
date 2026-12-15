@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, StyleSheet, View } from 'react-native';
 import { Calendar } from 'react-native-calendars';
 
+import { educationTheme } from '../../lib/education/educationContent';
 import { aqiCategory } from '../../lib/shell/airQualityBreakpoints';
 import {
   buildDaySummaries,
@@ -316,12 +317,12 @@ export function AqiColoredCalendar({
           markedDates={markedDates}
           onMonthChange={(m) => setActiveMonthKey(monthKeyFromDate(new Date(m.year, m.month - 1, 1)))}
           theme={{
-            calendarBackground: '#f8fafc',
+            calendarBackground: educationTheme.screenBackground,
             monthTextColor: '#0f172a',
             textSectionTitleColor: '#64748b',
-            textDayFontWeight: '700',
-            textMonthFontWeight: '800',
-            textDayHeaderFontWeight: '600',
+            textDayFontWeight: '600',
+            textMonthFontWeight: '600',
+            textDayHeaderFontWeight: '500',
             arrowColor: '#1e3a8a',
             todayTextColor: '#1e3a8a',
             textDisabledColor: '#cbd5e1',
@@ -343,17 +344,14 @@ const styles = StyleSheet.create({
   },
   calendarWrap: {
     position: 'relative',
-    borderRadius: 12,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#dbe5f2',
-    backgroundColor: '#f8fafc',
+    backgroundColor: 'transparent',
   },
   calendarLoadingOverlay: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(248,250,252,0.72)',
+    backgroundColor: 'rgba(241,245,249,0.72)',
   },
   calendarNavArrow: {
     paddingHorizontal: 4,

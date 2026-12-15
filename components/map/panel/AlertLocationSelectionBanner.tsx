@@ -5,6 +5,7 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppLanguage } from '../../../contexts/LanguageProvider';
+import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../../shell/GlobalLanguageSwitch';
 import { mapScreenContent } from '../../../lib/map/mapScreenContent';
 
 /** Off-screen start/end for slide-in/out (px above safe area). */
@@ -78,7 +79,7 @@ export function AlertLocationSelectionBanner({ visible, onCancel }: AlertLocatio
       style={[
         styles.wrap,
         {
-          paddingTop: Math.max(insets.top, 8) + 4,
+          paddingTop: insets.top + GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
           opacity,
           transform: [{ translateY }],
         },

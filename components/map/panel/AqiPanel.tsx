@@ -68,7 +68,9 @@ export function computeSsfSelection(
 
   const sharedRows = resolveHeatmapGridRows({ kriging, sensors });
   const sharedGrid = rowsToPm25Grid2D(sharedRows);
-  const predPm25: number | null = sharedGrid ? samplePm25AtLonLat(lat0, lon0, sharedGrid) : null;
+  const sampled = sharedGrid ? samplePm25AtLonLat(lat0, lon0, sharedGrid) : null;
+  // Contours clamp sub-zero kriging into Good. Keep the tap on that same scale.
+  const predPm25: number | null = sampled == null ? null : Math.max(0, sampled);
   const predPm25Category = pm25BreakpointCategory(predPm25);
 
   return { predPm25, predPm25Category, closest };

@@ -1,26 +1,41 @@
 /**
- * Root-shell EN/ES toggle: fixed to the left edge above the tab bar, rendered outside tab panes
- * so language persists across map, graph, and education.
+ * Root-shell EN/ES pill: floats at the top-right of the app, above every tab.
+ * Tap toggles the language; the thumb slides between the two labels.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppLanguage } from '../../contexts/LanguageProvider';
 import { type AppLanguage, appLanguageToggleLabels } from '../../contexts/appLanguage';
 
-/** Matches `App.tsx` tab bar reserved height. */
-const ROOT_TAB_BAR_RESERVED_HEIGHT = 78;
-const GLOBAL_LANGUAGE_SWITCH_TAB_GAP = 8;
-const GLOBAL_LANGUAGE_SWITCH_HOST_LIFT = 8;
-const GLOBAL_LANGUAGE_SWITCH_BOTTOM_OFFSET =
-  ROOT_TAB_BAR_RESERVED_HEIGHT + GLOBAL_LANGUAGE_SWITCH_TAB_GAP;
-const GLOBAL_LANGUAGE_SWITCH_TRACK_EXTENSION =
-  GLOBAL_LANGUAGE_SWITCH_TAB_GAP + GLOBAL_LANGUAGE_SWITCH_HOST_LIFT;
+/** Gap between the safe-area top and the floating pill. */
+export const GLOBAL_LANGUAGE_SWITCH_TOP_GAP = 8;
+/** Outer height of the pill (padding + label row + border). */
+export const GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT = 36;
+/** Gap kept under the pill so top-right controls are not covered. */
+export const GLOBAL_LANGUAGE_SWITCH_BELOW_GAP = 10;
+/**
+ * Extra space below the safe area that top-right UI should leave clear
+ * for this floating pill.
+ */
+export const GLOBAL_LANGUAGE_SWITCH_CLEARANCE =
+  GLOBAL_LANGUAGE_SWITCH_TOP_GAP +
+  GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT +
+  GLOBAL_LANGUAGE_SWITCH_BELOW_GAP;
+
+const TRACK_PADDING = 3;
+const TRACK_BORDER_WIDTH = 1;
+const SEGMENT_WIDTH = 64;
+const SEGMENT_ROW_HEIGHT =
+  GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT - TRACK_PADDING * 2 - TRACK_BORDER_WIDTH * 2;
+const THUMB_SLIDE_MS = 220;
 
 type Segment = {
   language: AppLanguage;
@@ -28,91 +43,57 @@ type Segment = {
   code: string;
 };
 
-/** Vertical track labels (flag + code) for each supported locale. */
+/** Horizontal pill labels (flag + code) for each supported locale. */
 const segments: Segment[] = [
   { language: 'en', flag: '🇺🇸', code: 'EN' },
   { language: 'es', flag: '🇲🇽', code: 'ES' },
 ];
 
-const TRACK_PADDING = 2;
-const TRACK_CORNER_RADIUS = 10;
-
-/** Flush the track against the screen edge; only the right side is rounded. */
-const flushLeftCorners = {
-  borderTopLeftRadius: 0,
-  borderBottomLeftRadius: 0,
-  borderTopRightRadius: TRACK_CORNER_RADIUS,
-  borderBottomRightRadius: 0,
-};
-
-/** Tap-to-toggle vertical switch; hidden until persisted language preference is loaded. */
-export function GlobalLanguageSwitch() {
-  const { language, setLanguage, isReady } = useAppLanguage();
-  const [segmentHeight, setSegmentHeight] = useState(0);
+/** Mounts only after the saved language is known, so the thumb starts on the right side. */
+function LanguagePill() {
+  const insets = useSafeAreaInsets();
+  const { language, setLanguage } = useAppLanguage();
   const selectedIndex = language === 'en' ? 0 : 1;
-  const slideY = useSharedValue(0);
-
-  const onTrackLayout = useCallback((height: number) => {
-    const innerHeight = height - TRACK_PADDING * 2;
-    const nextSegmentHeight = innerHeight / segments.length;
-    if (nextSegmentHeight > 0) {
-      setSegmentHeight(nextSegmentHeight);
-    }
-  }, []);
+  const slideX = useSharedValue(selectedIndex * SEGMENT_WIDTH);
+  const lastIndex = useRef(selectedIndex);
 
   useEffect(() => {
-    slideY.value = withTiming(selectedIndex * segmentHeight, { duration: 200 });
-  }, [selectedIndex, segmentHeight, slideY]);
+    if (lastIndex.current === selectedIndex) return;
+    lastIndex.current = selectedIndex;
+    slideX.value = withTiming(selectedIndex * SEGMENT_WIDTH, {
+      duration: THUMB_SLIDE_MS,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [selectedIndex, slideX]);
 
-  const highlightStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: slideY.value }],
-    opacity: segmentHeight > 0 ? 1 : 0,
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: slideX.value }],
   }));
 
   const toggleLanguage = useCallback(() => {
     setLanguage(language === 'en' ? 'es' : 'en');
   }, [language, setLanguage]);
 
-  if (!isReady) {
-    return null;
-  }
-
   return (
     <View
       style={[
         styles.host,
-        { bottom: GLOBAL_LANGUAGE_SWITCH_BOTTOM_OFFSET + GLOBAL_LANGUAGE_SWITCH_HOST_LIFT },
+        {
+          top: insets.top + GLOBAL_LANGUAGE_SWITCH_TOP_GAP,
+          right: Math.max(insets.right, 0) + 8,
+        },
       ]}
       pointerEvents="box-none"
     >
       <Pressable
         onPress={toggleLanguage}
-        style={styles.touchShield}
+        style={({ pressed }) => [styles.track, pressed && styles.trackPressed]}
         accessibilityRole="button"
         accessibilityLabel={`${appLanguageToggleLabels[language]}. Tap to switch language.`}
         accessibilityHint="Switches between English and Español"
       >
-        <View
-          style={[
-            styles.trackExtension,
-            { height: GLOBAL_LANGUAGE_SWITCH_TRACK_EXTENSION },
-          ]}
-          pointerEvents="none"
-        />
-        <View
-          style={styles.track}
-          onLayout={(event) => onTrackLayout(event.nativeEvent.layout.height)}
-        >
-          {segmentHeight > 0 ? (
-            <Animated.View
-              style={[
-                styles.highlight,
-                { height: segmentHeight },
-                highlightStyle,
-              ]}
-              pointerEvents="none"
-            />
-          ) : null}
+        <View style={styles.row}>
+          <Animated.View style={[styles.thumb, thumbStyle]} pointerEvents="none" />
           {segments.map((segment) => {
             const selected = language === segment.language;
             return (
@@ -121,12 +102,8 @@ export function GlobalLanguageSwitch() {
                 style={[styles.segment, !selected && styles.segmentUnselected]}
                 pointerEvents="none"
               >
-                <Text style={[styles.flag, selected && styles.flagSelected]}>
-                  {segment.flag}
-                </Text>
-                <Text style={[styles.code, selected && styles.codeSelected]}>
-                  {segment.code}
-                </Text>
+                <Text style={styles.flag}>{segment.flag}</Text>
+                <Text style={[styles.code, selected && styles.codeSelected]}>{segment.code}</Text>
               </View>
             );
           })}
@@ -136,83 +113,70 @@ export function GlobalLanguageSwitch() {
   );
 }
 
+/** Tap-to-toggle pill; hidden until the persisted language preference is loaded. */
+export function GlobalLanguageSwitch() {
+  const { isReady } = useAppLanguage();
+  if (!isReady) return null;
+  return <LanguagePill />;
+}
+
 const styles = StyleSheet.create({
   host: {
     position: 'absolute',
-    left: 0,
-    zIndex: 190,
-  },
-  touchShield: {
-    width: 32,
-    position: 'relative',
-  },
-  trackExtension: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: -GLOBAL_LANGUAGE_SWITCH_TRACK_EXTENSION,
-    backgroundColor: '#e2e8f0',
-    borderRightWidth: 1,
-    borderColor: '#94a3b8',
-    borderBottomRightRadius: 0,
-    zIndex: 0,
+    zIndex: 260,
   },
   track: {
-    width: 32,
-    borderWidth: 1,
-    borderLeftWidth: 0,
-    borderBottomWidth: 0,
-    borderColor: '#94a3b8',
-    backgroundColor: '#e2e8f0',
+    borderRadius: 999,
+    borderWidth: TRACK_BORDER_WIDTH,
+    borderColor: '#ffffff',
+    backgroundColor: 'rgba(226, 232, 240, 0.96)',
     padding: TRACK_PADDING,
-    ...flushLeftCorners,
     shadowColor: '#0f172a',
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 6,
-    zIndex: 1,
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 8,
   },
-  highlight: {
+  trackPressed: {
+    opacity: 0.92,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: SEGMENT_ROW_HEIGHT,
+  },
+  thumb: {
     position: 'absolute',
-    left: TRACK_PADDING,
-    right: TRACK_PADDING,
-    top: TRACK_PADDING,
-    borderRadius: 6,
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: SEGMENT_WIDTH,
+    borderRadius: 999,
     backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#0f172a',
-    shadowColor: '#0f172a',
-    shadowOpacity: 0.14,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 3,
   },
   segment: {
-    height: 44,
+    width: SEGMENT_WIDTH,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: 4,
     zIndex: 1,
   },
   segmentUnselected: {
-    opacity: 0.38,
+    opacity: 0.48,
   },
   flag: {
     fontSize: 13,
-    lineHeight: 15,
-  },
-  flagSelected: {
-    transform: [{ scale: 1.08 }],
+    lineHeight: 16,
   },
   code: {
-    fontSize: 9,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
     color: '#64748b',
     letterSpacing: 0.3,
   },
   codeSelected: {
     color: '#0f172a',
-    fontWeight: '900',
+    fontWeight: '800',
   },
 });

@@ -45,6 +45,11 @@ export type MapSelectDetail = {
 /** Map tab surface props; parent owns selection state and callout content. */
 export type SsfMapProps = {
   sensors: Array<SensorPoint | MapSensorMarker>;
+  /**
+   * Points the heatmap is fit to. Defaults to `sensors`.
+   * Day mode draws inactive markers that must not enter the kriging surface.
+   */
+  heatmapSensors?: SensorPoint[];
   kriging: CurrentKrigingRow[];
   mapRegion: MapRegion;
   selected: { latitude: number; longitude: number } | null;
@@ -114,6 +119,7 @@ function ReminderBellIcon() {
 export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
   {
     sensors,
+    heatmapSensors,
     kriging,
     mapRegion,
     selected,
@@ -470,7 +476,11 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
           maxZoomLevel={MAX_ZOOM_LEVEL}
         />
 
-        <KrigingHeatmapLayer kriging={kriging} mapRegion={mapRegion} sensors={sensors} />
+        <KrigingHeatmapLayer
+          kriging={kriging}
+          mapRegion={mapRegion}
+          sensors={heatmapSensors ?? sensors}
+        />
 
         <Mapbox.ShapeSource id="sensors" shape={sensorGeoJson} onPress={handleSensorPress} hitbox={{ width: 28, height: 28 }}>
           <Mapbox.CircleLayer

@@ -4,7 +4,7 @@
  */
 
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -55,9 +55,6 @@ function AppContent() {
   const showMapLoadSplash = activeTab === 'map' && (loading || timelineLoading);
   const [modelProjectionOpen, setModelProjectionOpen] = useState(false);
   const mapRegion = useMemo(() => regionFromSensorData(sensors, kriging), [sensors, kriging]);
-  const handleModelProjectionOpenChange = useCallback((open: boolean) => {
-    setModelProjectionOpen(open);
-  }, []);
 
   // Full-screen projection map is map-tab UI; close it when leaving that context.
   useEffect(() => {
@@ -88,7 +85,6 @@ function AppContent() {
             insufficientData={insufficientData}
             averageAqiTimeseries={averageAqiTimeseries}
             modelProjectionOpen={modelProjectionOpen}
-            onModelProjectionOpenChange={handleModelProjectionOpenChange}
           />
         </View>
         <View
@@ -111,15 +107,17 @@ function AppContent() {
           <EducationHubScreen />
         </View>
       </View>
-      <ModelProjectionMap
-        visible={modelProjectionOpen}
-        onClose={() => setModelProjectionOpen(false)}
-        mapKriging={kriging}
-        mapSensors={sensors}
-        mapRegion={mapRegion}
-        timelineTimesAsc={timelineTimesAsc}
-        viewingLive={viewingLive}
-      />
+      {modelProjectionOpen ? (
+        <ModelProjectionMap
+          visible={modelProjectionOpen}
+          onClose={() => setModelProjectionOpen(false)}
+          mapKriging={kriging}
+          mapSensors={sensors}
+          mapRegion={mapRegion}
+          timelineTimesAsc={timelineTimesAsc}
+          viewingLive={viewingLive}
+        />
+      ) : null}
       <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         <Pressable
           onPress={() => setActiveTab('map')}

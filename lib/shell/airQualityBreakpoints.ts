@@ -288,8 +288,8 @@ export const PM25_CATEGORY_UPPER_BOUNDS: readonly number[] = PM25_CATEGORY_BANDS
 /** Lower concentration bounds per PM2.5 band (µg/m³), for gradients and contours. */
 export const PM25_CATEGORY_LOWER_BOUNDS: readonly number[] = PM25_CATEGORY_BANDS.map((b) => b.concentrationLo);
 
-/** d3-contour thresholds at each band's lower bound (excludes 0). */
-export const PM25_CONTOUR_THRESHOLDS: number[] = PM25_CATEGORY_LOWER_BOUNDS.slice(1);
+/** d3-contour thresholds at each PM2.5 category lower bound, including Good (0). */
+export const PM25_CONTOUR_THRESHOLDS: number[] = [...PM25_CATEGORY_LOWER_BOUNDS];
 
 /** Display-only cap for gradient/legend interpolation in the open-ended Hazardous band. */
 export const PM25_GRADIENT_CLAMP_MAX = 325.4;

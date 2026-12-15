@@ -22,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useAppLanguage } from '../../contexts/LanguageProvider';
+import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../shell/GlobalLanguageSwitch';
 import {
   buildEducationFeedbackMailto,
   buildYouTubeEmbedHtml,
@@ -482,7 +483,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 14,
-    paddingTop: 8,
+    paddingTop: GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
     paddingBottom: 24,
     gap: educationTheme.sectionGap,
   },

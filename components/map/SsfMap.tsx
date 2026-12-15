@@ -1,6 +1,6 @@
 /**
  * Map tab entry: picks Mapbox implementation or Expo Go fallback at load time.
- * Also exports top-left map chrome (Alert, Model, zoom) shared with model projection.
+ * Also exports top-left map chrome (Alert, zoom) shared with model projection.
  */
 import { Ionicons } from '@expo/vector-icons';
 import { forwardRef, useImperativeHandle } from 'react';
@@ -47,7 +47,6 @@ export const SsfMap = isMapboxNativeAvailable()
 /** Top-left overlay buttons; zoom handlers optional (hidden when both are omitted). */
 export type MapScaleActionsProps = {
   onNotificationPress?: () => void;
-  onModelingPress?: () => void;
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   canZoomIn?: boolean;
@@ -56,10 +55,9 @@ export type MapScaleActionsProps = {
   overlayTop?: number;
 };
 
-/** Alert, Model, and zoom controls overlaid on SsfMap / model projection maps. */
+/** Alert and zoom controls overlaid on SsfMap / model projection maps. */
 export function MapScaleActions({
   onNotificationPress,
-  onModelingPress,
   onZoomIn,
   onZoomOut,
   canZoomIn = true,
@@ -70,7 +68,7 @@ export function MapScaleActions({
   const content = mapScreenContent[language];
   const insets = useSafeAreaInsets();
   const showZoom = onZoomIn != null && onZoomOut != null;
-  const showActions = onNotificationPress != null || onModelingPress != null || showZoom;
+  const showActions = onNotificationPress != null || showZoom;
   if (!showActions) return null;
 
   return (
@@ -94,19 +92,6 @@ export function MapScaleActions({
           <Ionicons name="notifications-outline" size={16} color="#1f2937" />
           <Text style={scaleStyles.actionLabel} numberOfLines={1}>
             {content.mapAlertButton}
-          </Text>
-        </Pressable>
-      ) : null}
-      {onModelingPress ? (
-        <Pressable
-          onPress={onModelingPress}
-          style={({ pressed }) => [scaleStyles.actionBtn, pressed && scaleStyles.actionBtnPressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Modeling"
-        >
-          <Ionicons name="layers-outline" size={16} color="#1f2937" />
-          <Text style={scaleStyles.actionLabel} numberOfLines={1}>
-            Model
           </Text>
         </Pressable>
       ) : null}
