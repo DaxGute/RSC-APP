@@ -1,10 +1,15 @@
 /**
- * Education tab: localized copy, theme tokens, health-explorer stats, and YouTube helpers
- * (`EducationHubScreen`, `AqiHealthExplorer`, `AqiGraphScreen`).
+ * Education tab: localized copy, theme tokens, HRAPIE-2 estimates, and YouTube helpers
+ * (`EducationHubScreen`, `AqiHealthExplorer`).
  */
 
 import type { AppLanguage } from '../../contexts/appLanguage';
-import { AQI_CATEGORY_BANDS, aqiCategoryBinIndex, formatAqiIndexRange } from '../shell/airQualityBreakpoints';
+import {
+  AQI_CATEGORY_BANDS,
+  aqiCategoryBinIndex,
+  formatAqiIndexRange,
+  pm25CategoryBinIndex,
+} from '../shell/airQualityBreakpoints';
 
 /** Shared visual tokens for the Education tab tutorial flow. */
 export const educationTheme = {
@@ -45,15 +50,92 @@ export const educationHubCardStyle = {
 /** Must match ios.bundleIdentifier / android package for YouTube embed referrer policy. */
 export const YOUTUBE_EMBED_ORIGIN = 'https://com.rscapp.metric';
 
-/** Initial AQI when the Section 3 health explorer first mounts (moderate band). */
-export const EDUCATION_HEALTH_EXPLORER_DEFAULT_AQI = 72;
+/** Page inset the Section 3 track cancels so the bar sits on the screen edge. */
+export const EDUCATION_PAGE_PADDING_H = 22;
 
-/** Short-term PM2.5 mortality meta-analysis (Education explorer citation). */
-export const AQI_HEALTH_PAPER_URL =
-  'https://www.sciencedirect.com/science/article/pii/S0160412020318316';
+/** Annual-mean PM2.5 window for the Section 3 slider (µg/m³). 0 is the top of the track. */
+export const EDUCATION_HEALTH_EXPLORER_PM25_MIN = 0;
+export const EDUCATION_HEALTH_EXPLORER_PM25_MAX = 50;
 
-/** BMJ two-day PM2.5 and respiratory ED visit risk (`erVisitRateFromPm25`). */
-export const BMJ_PM25_HOSPITAL_ER_URL = 'https://www.bmj.com/content/384/bmj-2023-076322';
+/**
+ * Annual mean PM2.5 (µg/m³) for cities shown beside the Section 3 slider.
+ * U.S. figures are 2024 EPA weighted annual means (highest monitor in the city).
+ * Other cities are 2024 IQAir annual averages.
+ */
+export const ANNUAL_PM25_CITIES = [
+  { id: 'honolulu', pm25: 4.2 },
+  { id: 'losAngeles', pm25: 11.2 },
+  { id: 'mexicoCity', pm25: 19.5 },
+  { id: 'beijing', pm25: 30.9 },
+  { id: 'cairo', pm25: 39.9 },
+  { id: 'hanoi', pm25: 45.4 },
+] as const;
+
+export type AnnualPm25CityId = (typeof ANNUAL_PM25_CITIES)[number]['id'];
+
+/**
+ * Mean of daily mean PM2.5 over the latest 365 days in the sensor record.
+ * Days are averaged first so a busier sensor does not outweigh the others.
+ */
+export function annualMeanPm25FromDailyRows(
+  rows: Array<{ time: string | null; pm25: number | null }>,
+): number | null {
+  const byDay = new Map<string, { total: number; count: number }>();
+  for (const row of rows) {
+    const pm25 = Number(row.pm25);
+    if (row.time == null || !Number.isFinite(pm25) || pm25 < 0) continue;
+    const day = row.time.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    const current = byDay.get(day) ?? { total: 0, count: 0 };
+    current.total += pm25;
+    current.count += 1;
+    byDay.set(day, current);
+  }
+  const days = Array.from(byDay.entries())
+    .filter(([, value]) => value.count > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-365);
+  if (days.length === 0) return null;
+  const mean = days.reduce((sum, [, value]) => sum + value.total / value.count, 0) / days.length;
+  return Math.round(mean * 10) / 10;
+}
+
+/** Opens on the HRAPIE-2 per-+10 µg/m³ reference concentration. */
+export const EDUCATION_HEALTH_EXPLORER_DEFAULT_PM25 = 10;
+
+/**
+ * Higher-confidence PM2.5 relative risks per +10 µg/m³ recommended by WHO HRAPIE-2.
+ * `ciLo` / `ciHi` are the 95% confidence interval on that relative risk.
+ */
+export const HRAPIE2_PM25_OUTCOMES = [
+  { id: 'childhoodAsthma', rrPer10: 1.34, ciLo: 1.1, ciHi: 1.63 },
+  { id: 'hypertension', rrPer10: 1.17, ciLo: 1.05, ciHi: 1.3 },
+  { id: 'lungCancer', rrPer10: 1.16, ciLo: 1.1, ciHi: 1.23 },
+  { id: 'heartAttack', rrPer10: 1.13, ciLo: 1.05, ciHi: 1.22 },
+  { id: 'naturalMortality', rrPer10: 1.1, ciLo: 1.06, ciHi: 1.13 },
+] as const;
+
+export type HrapieOutcomeId = (typeof HRAPIE2_PM25_OUTCOMES)[number]['id'];
+
+/**
+ * Excess risk at an annual mean PM2.5, scaled from an HRAPIE-2 relative risk per +10 µg/m³.
+ * A relative risk of 1.34 is +34% at 10 µg/m³ and changes in proportion to the concentration.
+ */
+export function hrapieExcessPercent(rrPer10: number, pm25UgM3: number): number {
+  if (!Number.isFinite(pm25UgM3) || pm25UgM3 <= 0) return 0;
+  if (!Number.isFinite(rrPer10)) return 0;
+  return (rrPer10 - 1) * (pm25UgM3 / 10) * 100;
+}
+
+/** Signed percentage for health-impact rows (always two decimal places). */
+export function formatHealthImpactPct(n: number): string {
+  return n >= 0 ? `+${n.toFixed(2)}%` : `${n.toFixed(2)}%`;
+}
+
+/** Confidence-interval range for display, e.g. "10.00–63.00%". */
+export function formatHealthImpactCiPct(lo: number, hi: number): string {
+  return `${lo.toFixed(2)}–${hi.toFixed(2)}%`;
+}
 
 /** Privacy policy linked from the Education tab footer. */
 export const EDUCATION_PRIVACY_POLICY_URL =
@@ -68,71 +150,6 @@ export function buildEducationFeedbackMailto(): string {
     'Hi,\n\nI have feedback about the Rise South City app:\n\n[Your feedback here]\n\n'
   );
   return `mailto:${EDUCATION_FEEDBACK_EMAIL}?subject=${subject}&body=${body}`;
-}
-
-/** Outdoor mask PM2.5 reduction pooled estimate source. */
-export const OUTDOOR_MASK_PAPER_URL =
-  'https://www.sciencedirect.com/science/article/abs/pii/S1309104223001940';
-
-/** Indoor filtration PM2.5 reduction pooled estimate source. */
-export const INDOOR_FILTER_PAPER_URL =
-  'https://www.sciencedirect.com/science/article/abs/pii/S0048969720361143';
-
-/** Outdoor mask efficacy — fixed pooled estimate (does not scale with PM2.5). */
-export const OUTDOOR_MASK_EFFICACY_PCT = 72;
-export const OUTDOOR_MASK_CI_LO_PCT = 43;
-export const OUTDOOR_MASK_CI_HI_PCT = 86;
-
-/** Indoor filter efficacy — fixed pooled estimate (does not scale with PM2.5). */
-export const INDOOR_FILTER_EFFICACY_PCT = 57;
-export const INDOOR_FILTER_CI_LO_PCT = 22.6;
-export const INDOOR_FILTER_CI_HI_PCT = 92.0;
-
-/** Maps [n] citation markers in the health explorer to study URLs. */
-export const EDUCATION_HEALTH_CITATION_URLS: Record<number, string> = {
-  1: AQI_HEALTH_PAPER_URL,
-  2: BMJ_PM25_HOSPITAL_ER_URL,
-  3: OUTDOOR_MASK_PAPER_URL,
-  4: INDOOR_FILTER_PAPER_URL,
-};
-
-/**
- * Meta-analysis (short-term PM2.5): effect scaled from +65% / ±21% per +10 µg/m³; values are divided by 100
- * so displayed percentages match the literature scale used in the UI.
- */
-export function mortalityPercentFromInterpolatedPm25(
-  pm25UgM3: number | null | undefined,
-): { pct: number; uncPct: number } | null {
-  if (pm25UgM3 == null || !Number.isFinite(pm25UgM3) || pm25UgM3 <= 0) return null;
-  const per10 = pm25UgM3 / 10;
-  return { pct: (per10 * 65) / 100, uncPct: (per10 * 21) / 100 };
-}
-
-/** Linear scale of per–10 µg/m³ effect to current PM2.5 µg/m³. */
-export function scalePer10ug(
-  pm25UgM3: number | null | undefined,
-  per10: number,
-  per10Lo: number,
-  per10Hi: number,
-): { mid: number; lo: number; hi: number } | null {
-  if (pm25UgM3 == null || !Number.isFinite(pm25UgM3) || pm25UgM3 <= 0) return null;
-  const k = pm25UgM3 / 10;
-  return { mid: k * per10, lo: k * per10Lo, hi: k * per10Hi };
-}
-
-/** Signed percentage for health-impact rows (always two decimal places). */
-export function formatHealthImpactPct(n: number): string {
-  return n >= 0 ? `+${n.toFixed(2)}%` : `${n.toFixed(2)}%`;
-}
-
-/** Confidence-interval range for display, e.g. "1.23–4.56%". */
-export function formatHealthImpactCiPct(lo: number, hi: number): string {
-  return `${lo.toFixed(2)}–${hi.toFixed(2)}%`;
-}
-
-/** BMJ respiratory ED visits — excess relative risk per +10 µg/m³ two-day PM2.5. */
-export function erVisitRateFromPm25(pm25UgM3: number | null | undefined) {
-  return scalePer10ug(pm25UgM3, 1.34, 0.73, 1.94);
 }
 
 /** Display range for an EPA band index (0–5), e.g. "0–50". */
@@ -174,19 +191,21 @@ export function educationAqiCategoryLabel(aqi: number, language: AppLanguage): s
   return levels[idx]?.label ?? levels[0]?.label ?? '';
 }
 
-/** Strings for the Section 3 slider / literature-backed impact labels. */
+/** Localized EPA category label for a PM2.5 concentration (same Section 2 order). */
+export function educationPm25CategoryLabel(pm25UgM3: number, language: AppLanguage): string {
+  const levels = educationCopy[language].aqiLevels;
+  const idx = pm25CategoryBinIndex(pm25UgM3);
+  return levels[idx]?.label ?? levels[0]?.label ?? '';
+}
+
+/** Strings for the Section 3 slider and HRAPIE-2 annual-impact column. */
 export type EducationHealthExplorerCopy = {
-  healthImpactsHeading: string;
-  mortalityTitle: string;
-  erTitle: string;
-  protectionEfficacyHeading: string;
-  outdoorMaskLabel: string;
-  indoorFilterLabel: string;
-  assumptionsTitle: string;
-  assumptionsBody: string;
-  pm25Equivalent: string;
-  pm25Unknown: string;
-  sliderHint: string;
+  outcomeLabels: Record<HrapieOutcomeId, string>;
+  cityLabels: Record<AnnualPm25CityId, string>;
+  ssfLabel: string;
+  hrapieTitle: string;
+  hrapieBody: string;
+  unitLabel: string;
 };
 
 /** Full Education tab copy tree for one locale. */
@@ -210,7 +229,7 @@ export type EducationCopy = {
   videoSectionTitle: string;
   videoSectionSubtitle: string;
   videoTapHint: string;
-  videoPlayingHint: string;
+  videoCloseLabel: string;
   videos: EducationVideoItem[];
   footerPrivacyLabel: string;
   footerFeedbackLabel: string;
@@ -325,29 +344,37 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
       'People who work or exercise heavily outdoors',
     ],
     healthSectionLabel: 'Section 3',
-    healthSectionTitle: 'Health impact explorer',
+    healthSectionTitle: 'Annual Health Impact',
     healthSectionSubtitle:
-      'Drag AQI to see how estimated PM2.5 scales mortality and ER visit rates from published studies.',
+      'From the WHO HRAPIE-2 study. These figures are the effect of the average PM2.5 over a year.',
     healthExplorer: {
-      healthImpactsHeading: 'Short-term Health Impact',
-      mortalityTitle: 'Mortality risk',
-      erTitle: 'Respiratory ER visits',
-      protectionEfficacyHeading: 'Protection efficacy',
-      outdoorMaskLabel: 'Outdoor masks',
-      indoorFilterLabel: 'Indoor filtration',
-      assumptionsTitle: 'Supporting assumptions',
-      assumptionsBody:
-        '[1] Assumes short-term mortality risk increases approximately linearly with PM₂.₅ exposure and that published population-level epidemiological risk estimates are applicable to local outdoor exposure conditions\n\n[2] Assumes respiratory emergency department visit risk increases approximately linearly with short-term PM₂.₅ exposure and that the published population-level association is transferable to local outdoor exposure conditions\n\n[3] Assumes properly worn outdoor masks provide an approximately constant average PM₂.₅ exposure reduction across pollution levels and environmental conditions\n\n[4] Assumes indoor air filtration provides an approximately constant average reduction in indoor PM₂.₅ exposure across pollution levels, building conditions, and user behaviors',
-      pm25Equivalent: '{value} µg/m³',
-      pm25Unknown: '—',
-      sliderHint: 'Drag the colored slider to explore different AQI levels.',
+      outcomeLabels: {
+        childhoodAsthma: 'Childhood Asthma Incidence',
+        hypertension: 'Hypertension Incidence',
+        lungCancer: 'Lung cancer Incidence',
+        heartAttack: 'Heart attack Incidence',
+        naturalMortality: 'Natural-cause Mortality',
+      },
+      cityLabels: {
+        honolulu: 'Honolulu',
+        losAngeles: 'Los Angeles',
+        mexicoCity: 'Mexico City',
+        beijing: 'Beijing',
+        cairo: 'Cairo',
+        hanoi: 'Hanoi',
+      },
+      ssfLabel: 'SSF',
+      hrapieTitle: 'About HRAPIE-2',
+      hrapieBody:
+        'HRAPIE-2 (Health risks of air pollution in Europe) is the World Health Organization’s updated guidance on how long-term air pollution changes disease and mortality risk. Each percentage applies its higher-confidence estimate for an extra 10 µg/m³ of PM2.5 to the annual average on the slider. The lighter range under each figure is the 95% confidence interval.',
+      unitLabel: 'µg/m³',
     },
     videoSectionLabel: 'Section 4',
-    videoSectionTitle: 'How-To Videos',
+    videoSectionTitle: 'Indoor Air Care',
     videoSectionSubtitle:
       'Watch quick how-to videos for improving indoor air quality and reducing outdoor pollution indoors.',
     videoTapHint: 'Tap to play',
-    videoPlayingHint: 'Tap to close',
+    videoCloseLabel: 'Close',
     videos: [
       { videoId: 'G4q7uainSxk', title: 'DIY Home Air Filter' },
       { videoId: 'uWorSY9C7ZQ', title: 'Home Door Sweeper' },
@@ -472,29 +499,37 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
       'Personas que trabajan o hacen ejercicio intenso al aire libre',
     ],
     healthSectionLabel: 'Sección 3',
-    healthSectionTitle: 'Explorador de impacto en la salud',
+    healthSectionTitle: 'Impacto anual en la salud',
     healthSectionSubtitle:
-      'Arrastra el AQI para ver cómo el PM2.5 estimado afecta mortalidad y visitas a urgencias según estudios publicados.',
+      'Del estudio HRAPIE-2 de la OMS. Estas cifras son el efecto del promedio de PM2.5 a lo largo de un año.',
     healthExplorer: {
-      healthImpactsHeading: 'Estimaciones de impacto en la salud',
-      mortalityTitle: 'Riesgo de mortalidad',
-      erTitle: 'Visitas respiratorias a urgencias',
-      protectionEfficacyHeading: 'Eficacia de protección',
-      outdoorMaskLabel: 'Mascarillas al aire libre',
-      indoorFilterLabel: 'Filtración interior',
-      assumptionsTitle: 'Supuestos de apoyo',
-      assumptionsBody:
-        'Mortalidad y urgencias escalan linealmente con el PM₂.₅ (µg/m³) convertido desde el AQI de la EPA. Los valores de protección son estimaciones fijas de la literatura y no cambian con el AQI.',
-      pm25Equivalent: '{value} µg/m³',
-      pm25Unknown: '—',
-      sliderHint: 'Arrastra el control de color para explorar distintos niveles de AQI.',
+      outcomeLabels: {
+        childhoodAsthma: 'Incidencia de Asma infantil',
+        hypertension: 'Incidencia de hipertensión',
+        lungCancer: 'Incidencia de cáncer de pulmón',
+        heartAttack: 'Incidencia de infarto',
+        naturalMortality: 'Mortalidad por causas naturales',
+      },
+      cityLabels: {
+        honolulu: 'Honolulu',
+        losAngeles: 'Los Ángeles',
+        mexicoCity: 'México',
+        beijing: 'Pekín',
+        cairo: 'El Cairo',
+        hanoi: 'Hanói',
+      },
+      ssfLabel: 'SSF',
+      hrapieTitle: 'Sobre HRAPIE-2',
+      hrapieBody:
+        'HRAPIE-2 (Riesgos de la contaminación del aire para la salud en Europa) es la guía actualizada de la Organización Mundial de la Salud sobre cómo la contaminación del aire a largo plazo cambia el riesgo de enfermedad y muerte. Cada porcentaje aplica su estimación de mayor confianza para 10 µg/m³ adicionales de PM2.5 al promedio anual del control. El rango más claro bajo cada cifra es el intervalo de confianza del 95%.',
+      unitLabel: 'µg/m³',
     },
     videoSectionLabel: 'Sección 4',
-    videoSectionTitle: 'Videos prácticos',
+    videoSectionTitle: 'Cuidado del aire interior',
     videoSectionSubtitle:
       'Mira videos rápidos sobre cómo mejorar la calidad del aire interior y reducir la contaminación que entra al hogar.',
     videoTapHint: 'Toca para reproducir',
-    videoPlayingHint: 'Toca para cerrar',
+    videoCloseLabel: 'Cerrar',
     videos: [
       { videoId: '6VwHEfYrEqU', title: 'Filtro de Aire Casero' },
       { videoId: 'EDu464pi1h8', title: 'Burlete Para Puertas' },
@@ -515,12 +550,17 @@ export function youtubeThumbnailUri(videoId: string): string {
   return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 }
 
-/** Full-page iframe markup passed to the Education tab video WebView. */
+/**
+ * Full-page iframe markup for the Education video modal.
+ * `autoplay=1` plus a play command so playback starts when the WebView mounts
+ * (`mediaPlaybackRequiresUserAction` is disabled on that WebView).
+ */
 export function buildYouTubeEmbedHtml(videoId: string): string {
   const params = new URLSearchParams({
     rel: '0',
     modestbranding: '1',
     playsinline: '1',
+    autoplay: '1',
     enablejsapi: '1',
     origin: YOUTUBE_EMBED_ORIGIN,
   });
@@ -547,12 +587,42 @@ export function buildYouTubeEmbedHtml(videoId: string): string {
 </head>
 <body>
   <iframe
+    id="player"
     src="${embedUrl}"
     title="YouTube video player"
     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
     allowfullscreen
     referrerpolicy="strict-origin-when-cross-origin"
   ></iframe>
+  <script>
+    (function () {
+      var iframe = document.getElementById('player');
+      function send(payload) {
+        if (!iframe || !iframe.contentWindow) return;
+        iframe.contentWindow.postMessage(JSON.stringify(payload), '*');
+      }
+      function listen() {
+        send({ event: 'listening', id: 'player', channel: 'widget' });
+      }
+      function play() {
+        send({ event: 'command', func: 'playVideo', args: [], id: 'player', channel: 'widget' });
+      }
+      window.addEventListener('message', function (event) {
+        var data = event.data;
+        if (typeof data === 'string') {
+          try { data = JSON.parse(data); } catch (e) { return; }
+        }
+        if (!data || data.event !== 'onReady') return;
+        play();
+      });
+      iframe.addEventListener('load', function () {
+        listen();
+        play();
+        setTimeout(listen, 300);
+        setTimeout(play, 600);
+      });
+    })();
+  </script>
 </body>
 </html>`;
 }

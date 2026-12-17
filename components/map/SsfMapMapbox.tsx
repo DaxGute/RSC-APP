@@ -480,6 +480,7 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
           kriging={kriging}
           mapRegion={mapRegion}
           sensors={heatmapSensors ?? sensors}
+          morphTransitions
         />
 
         <Mapbox.ShapeSource id="sensors" shape={sensorGeoJson} onPress={handleSensorPress} hitbox={{ width: 28, height: 28 }}>

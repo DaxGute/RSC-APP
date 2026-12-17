@@ -10,6 +10,14 @@ import type { ClarityRow, DailySensorAqiRow, PurpleAirRow } from './supabase';
 /** Normalized PostgREST error surfaced to hooks and screens. */
 export type FetchError = { message: string; details?: string };
 
+/** Which sensor table a paired PurpleAir + Clarity read is touching. */
+export type SensorFetchSource = 'purple-air' | 'clarity';
+
+/** Optional progress for the load splash. Data results are unchanged. */
+export type SensorFetchProgress = {
+  onFinish?: (source: SensorFetchSource) => void;
+};
+
 /**
  * PostgREST `max-rows` default on Supabase is 1000. If you request a larger
  * `.range()`, the server still returns at most this many rows — so comparing
@@ -261,14 +269,23 @@ async function fetchClarityAtRecordedTimePaginated(
  * All PurpleAir + Clarity rows for the same pipeline `time`.
  * Use when you already know the run timestamp (e.g. from a previous call or UI).
  */
-export async function fetchSensorReadingsAtRecordedTime(recordedTime: string): Promise<{
+export async function fetchSensorReadingsAtRecordedTime(
+  recordedTime: string,
+  progress?: SensorFetchProgress,
+): Promise<{
   purpleAir: PurpleAirRow[] | null;
   clarity: ClarityRow[] | null;
   error: FetchError | null;
 }> {
   const [purple, clarity] = await Promise.all([
-    fetchPurpleAirAtRecordedTimePaginated(recordedTime),
-    fetchClarityAtRecordedTimePaginated(recordedTime),
+    fetchPurpleAirAtRecordedTimePaginated(recordedTime).then((result) => {
+      progress?.onFinish?.('purple-air');
+      return result;
+    }),
+    fetchClarityAtRecordedTimePaginated(recordedTime).then((result) => {
+      progress?.onFinish?.('clarity');
+      return result;
+    }),
   ]);
   const err = purple.error ?? clarity.error;
   return {
@@ -285,14 +302,21 @@ export async function fetchSensorReadingsAtRecordedTime(recordedTime: string): P
 export async function fetchSensorReadingsBetweenRecordedTimes(
   fromRecordedTime: string,
   toRecordedTime: string,
+  progress?: SensorFetchProgress,
 ): Promise<{
   purpleAir: PurpleAirRow[] | null;
   clarity: ClarityRow[] | null;
   error: FetchError | null;
 }> {
   const [purple, clarity] = await Promise.all([
-    fetchPurpleAirReadingsBetweenPaginated(fromRecordedTime, toRecordedTime),
-    fetchClarityReadingsBetweenPaginated(fromRecordedTime, toRecordedTime),
+    fetchPurpleAirReadingsBetweenPaginated(fromRecordedTime, toRecordedTime).then((result) => {
+      progress?.onFinish?.('purple-air');
+      return result;
+    }),
+    fetchClarityReadingsBetweenPaginated(fromRecordedTime, toRecordedTime).then((result) => {
+      progress?.onFinish?.('clarity');
+      return result;
+    }),
   ]);
   const err = purple.error ?? clarity.error;
   return {
@@ -507,15 +531,21 @@ async function collectDistinctPipelineTimesFromTable(
 }
 
 /**
- * Distinct pipeline `time` values in the window [now - hoursBack, now], from PurpleAir + Clarity.
- * Sorted ascending (oldest first). Used for timeline scrubbing.
+ * Distinct pipeline `time` values from PurpleAir + Clarity, oldest first.
+ * Default window is [now - hoursBack - skew buffer, now].
+ * `fromMs` replaces that start so the map can include the hourly stamp at the first Today hour.
  */
-export async function fetchDistinctPipelineTimes(hoursBack: number): Promise<{
+export async function fetchDistinctPipelineTimes(
+  hoursBack: number,
+  fromMs?: number,
+): Promise<{
   times: string[];
   error: FetchError | null;
 }> {
   const nowMs = Date.now();
-  const from = new Date(nowMs - hoursBack * HOUR_MS - ROLLING_24H_TIME_WINDOW_BUFFER_MS).toISOString();
+  const from = new Date(
+    fromMs ?? nowMs - hoursBack * HOUR_MS - ROLLING_24H_TIME_WINDOW_BUFFER_MS,
+  ).toISOString();
   const to = new Date(nowMs).toISOString();
   const set = new Set<string>();
   const [e1, e2] = await Promise.all([

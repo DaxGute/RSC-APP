@@ -51,6 +51,7 @@ export type MapScreenContent = {
   insufficientDataTitle: string;
   insufficientDataSubtitle: string;
   noHourlyReadingSubtitle: string;
+  noDailyReadingSubtitle: string;
   connectionAlertTitle: string;
   connectionAlertReminderBody: string;
   alertLocationBanner: string;
@@ -111,6 +112,7 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     insufficientDataTitle: 'Insufficient Data',
     insufficientDataSubtitle: 'No sensor readings for this time.',
     noHourlyReadingSubtitle: 'No reading available for this hour.',
+    noDailyReadingSubtitle: 'No reading available for this day.',
     connectionAlertTitle: 'Check your connection',
     connectionAlertReminderBody: 'We could not save your reminder. Check your connection.',
     alertLocationBanner: 'Click on a location to set an alert',
@@ -177,6 +179,7 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     insufficientDataTitle: 'Datos insuficientes',
     insufficientDataSubtitle: 'No hay lecturas de sensores para este momento.',
     noHourlyReadingSubtitle: 'No hay lectura disponible para esta hora.',
+    noDailyReadingSubtitle: 'No hay lectura disponible para este día.',
     connectionAlertTitle: 'Revisa tu conexión',
     connectionAlertReminderBody: 'No pudimos guardar tu recordatorio. Revisa tu conexión.',
     alertLocationBanner: 'Toca un lugar en el mapa para configurar una alerta',

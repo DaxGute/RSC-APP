@@ -21,10 +21,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ClarityRow, CurrentKrigingRow, DailySensorAqiRow, PurpleAirRow } from '../../lib/shell/supabase';
 import type { FetchError } from '../../lib/shell/fetchAirQuality';
 import {
+  fetchDailySensorAqiBetweenRecordedTimes,
   fetchDailySensorAqiCalendarRows,
-  fetchDailySensorAqiCalendarRowsForMonth,
   fetchSensorReadingsBetweenRecordedTimes,
 } from '../../lib/shell/fetchAirQuality';
+import { sourcesInOrder, type MapLoadSource } from '../../lib/shell/mapLoadActivity';
 import { pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
 import { useAirQualityReminder } from '../../hooks/useAirQualityReminder';
 import { regionFromSensorData } from '../../lib/map/mapRegionFromData';
@@ -181,6 +182,26 @@ function localDayBoundsForOffset(daysAgo: number): { startIso: string; endIso: s
   };
 }
 
+/**
+ * Lower bound for `daily_sensor_aqi`.
+ * Each day is stamped at 00:07 UTC. Local midnight is 7–8 hours later, so a bound
+ * there drops the first day's stamp and that day shows as insufficient.
+ */
+function dailyAggregateQueryStartIso(localMidnight: Date): string {
+  return new Date(Date.UTC(localMidnight.getFullYear(), localMidnight.getMonth(), localMidnight.getDate())).toISOString();
+}
+
+/** Window the "This Month" chart draws: 30 local days ending yesterday. */
+function rollingMonthChartBounds(): { startIso: string; endIso: string } {
+  const end = new Date();
+  end.setDate(end.getDate() - 1);
+  end.setHours(23, 59, 59, 999);
+  const start = new Date(end);
+  start.setDate(start.getDate() - 29);
+  start.setHours(0, 0, 0, 0);
+  return { startIso: dailyAggregateQueryStartIso(start), endIso: end.toISOString() };
+}
+
 /** Past-day scrub: average AQI across PurpleAir + Clarity readings at each timestamp. */
 function buildAverageAqiTimeseriesFromFeeds(
   purpleAir: PurpleAirRow[] | null | undefined,
@@ -221,6 +242,28 @@ export type SsfAirQualityScreenProps = {
   insufficientData: boolean;
   averageAqiTimeseries: Array<{ time: string; avgAqi: number }>;
   modelProjectionOpen: boolean;
+  /** True once the load splash is fully opaque and visual commits are allowed. */
+  loadCoverOpaque: boolean;
+  /** Names the in-flight day/month fetch on the load splash. Empty clears it. */
+  onLocalLoadSources: (sources: MapLoadSource[]) => void;
+  /** Cache every PurpleAir/Clarity stamp from a day or month fetch for local scrubbing. */
+  onIngestSensorReadings: (purpleAir: PurpleAirRow[], clarity: ClarityRow[]) => void;
+  /** Cache every daily_sensor_aqi stamp from a month fetch for local scrubbing. */
+  onIngestDailySnapshots: (rows: DailySensorAqiRow[]) => void;
+};
+
+type ReadyDayLoad = {
+  gen: number;
+  label: string;
+  purpleAir: PurpleAirRow[];
+  clarity: ClarityRow[];
+  series: Array<{ time: string; avgAqi: number }>;
+};
+
+type ReadyMonthLoad = {
+  gen: number;
+  label: string;
+  rows: DailySensorAqiRow[];
 };
 
 /** Composes map, Day/Month filter menus, bottom scrub chart, and alert-location picking. */
@@ -240,6 +283,10 @@ export function SsfAirQualityScreen({
   insufficientData,
   averageAqiTimeseries,
   modelProjectionOpen,
+  loadCoverOpaque,
+  onLocalLoadSources,
+  onIngestSensorReadings,
+  onIngestDailySnapshots,
 }: SsfAirQualityScreenProps) {
   const { language } = useAppLanguage();
   const content = mapScreenContent[language];
@@ -274,6 +321,16 @@ export function SsfAirQualityScreen({
   const [pendingNoDataBucketTime, setPendingNoDataBucketTime] = useState<string | null>(null);
   const dayLoadGenRef = useRef(0);
   const monthLoadGenRef = useRef(0);
+  /** Full day payloads already fetched, keyed by local YYYY-MM-DD. */
+  const dayBundleRef = useRef(
+    new Map<string, { purpleAir: PurpleAirRow[]; clarity: ClarityRow[]; series: Array<{ time: string; avgAqi: number }> }>(),
+  );
+  /** Full month payloads already fetched, keyed by the month menu label. */
+  const monthBundleRef = useRef(new Map<string, DailySensorAqiRow[]>());
+  const [readyDayLoad, setReadyDayLoad] = useState<ReadyDayLoad | null>(null);
+  const [readyMonthLoad, setReadyMonthLoad] = useState<ReadyMonthLoad | null>(null);
+  /** Set when a deferred day/month commit has landed; cleared once the splash can dismiss. */
+  const awaitingCoverReleaseRef = useRef(false);
   const mapRef = useRef<SsfMapHandle>(null);
   const lastPanelTouchMsRef = useRef(0);
   const [mapZoomState, setMapZoomState] = useState({ canZoomIn: true, canZoomOut: true });
@@ -566,100 +623,235 @@ export function SsfAirQualityScreen({
     return out;
   }, []);
 
+  const [coverReleaseTick, setCoverReleaseTick] = useState(0);
+  /** True while a day/month fetch is holding the load splash. */
+  const localFetchOpenRef = useRef(false);
+  const reportLoadSources = useCallback(
+    (sources: MapLoadSource[]) => {
+      localFetchOpenRef.current = sources.length > 0;
+      onLocalLoadSources(sources);
+    },
+    [onLocalLoadSources],
+  );
+
+  /** Keep each local day's readings so a later day pick does not download them again. */
+  const storeDayBundles = useCallback((purpleAirRows: PurpleAirRow[], clarityRows: ClarityRow[]) => {
+    const days = new Map<string, { purpleAir: PurpleAirRow[]; clarity: ClarityRow[] }>();
+    const bucketFor = (time: string | null | undefined) => {
+      if (!time) return null;
+      const date = new Date(time);
+      if (!Number.isFinite(date.getTime())) return null;
+      const key = dateKeyLocal(date);
+      let bucket = days.get(key);
+      if (!bucket) {
+        bucket = { purpleAir: [], clarity: [] };
+        days.set(key, bucket);
+      }
+      return bucket;
+    };
+    for (const row of purpleAirRows) bucketFor(row.time)?.purpleAir.push(row);
+    for (const row of clarityRows) bucketFor(row.time)?.clarity.push(row);
+    for (const [key, bucket] of days) {
+      const series = buildAverageAqiTimeseriesFromFeeds(bucket.purpleAir, bucket.clarity).filter(
+        (point) => dateKeyLocal(new Date(point.time)) === key,
+      );
+      dayBundleRef.current.set(key, {
+        purpleAir: bucket.purpleAir,
+        clarity: bucket.clarity,
+        series,
+      });
+    }
+  }, []);
+
+  const applyCachedDay = useCallback((label: string, dayKey: string) => {
+    const bundle = dayBundleRef.current.get(dayKey);
+    if (!bundle) return false;
+    dayLoadGenRef.current += 1;
+    monthLoadGenRef.current += 1;
+    setReadyDayLoad(null);
+    setReadyMonthLoad(null);
+    reportLoadSources([]);
+    setTimeFilterMode('Day');
+    setSelectedDayLabel(label);
+    setPastDayPurpleAir(bundle.purpleAir);
+    setPastDayClarity(bundle.clarity);
+    setPastDayAverageAqiTimeseries(bundle.series);
+    setDayPastRowsLoading(false);
+    return true;
+  }, [reportLoadSources]);
+
+  const applyTodayImmediately = useCallback(() => {
+    reportLoadSources([]);
+    setTimeFilterMode('Day');
+    setSelectedDayLabel('Today');
+    setPastDayAverageAqiTimeseries([]);
+    setPastDayPurpleAir([]);
+    setPastDayClarity([]);
+    setDayPastRowsLoading(false);
+    setMonthRowsLoading(false);
+    if (timelineTimesAsc.length === 0) return;
+    const latestTimelineIso = [...timelineTimesAsc]
+      .filter((iso) => Number.isFinite(new Date(iso).getTime()))
+      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+      .at(-1);
+    if (!latestTimelineIso) return;
+    const latestSourceIndex = timelineTimesAsc.findIndex((iso) => iso === latestTimelineIso);
+    if (latestSourceIndex >= 0) onTimelineIndexChange(latestSourceIndex);
+  }, [onTimelineIndexChange, reportLoadSources, timelineTimesAsc]);
+
   /** Loads one calendar day. Today uses the live timeline; older days fetch that local day. */
   const selectDayLabel = useCallback((picked: string) => {
-    if (timeFilterMode === 'Day' && picked === selectedDayLabel) return;
-    setTimeFilterMode('Day');
-    setSelectedDayLabel(picked);
+    if (timeFilterMode === 'Day' && picked === selectedDayLabel && readyDayLoad == null) return;
     if (picked === 'Today') {
       dayLoadGenRef.current += 1;
-      setPastDayAverageAqiTimeseries([]);
-      setPastDayPurpleAir([]);
-      setPastDayClarity([]);
-      setDayPastRowsLoading(false);
-      if (timelineTimesAsc.length > 0) {
-        const latestTimelineIso = [...timelineTimesAsc]
-          .filter((iso) => Number.isFinite(new Date(iso).getTime()))
-          .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
-          .at(-1);
-        if (latestTimelineIso) {
-          const latestSourceIndex = timelineTimesAsc.findIndex((iso) => iso === latestTimelineIso);
-          if (latestSourceIndex >= 0) onTimelineIndexChange(latestSourceIndex);
-        }
+      monthLoadGenRef.current += 1;
+      setReadyDayLoad(null);
+      setReadyMonthLoad(null);
+      // Splash is still coming up: hold Today's chart until it is opaque.
+      if (localFetchOpenRef.current && !loadCoverOpaque) {
+        setReadyDayLoad({
+          gen: dayLoadGenRef.current,
+          label: 'Today',
+          purpleAir: [],
+          clarity: [],
+          series: [],
+        });
+        return;
       }
+      applyTodayImmediately();
       return;
     }
     const offset = dayOffsetFromRelativeLabel(picked);
     if (offset == null) return;
+    const { startIso, endIso, dayKey } = localDayBoundsForOffset(offset);
+    if (applyCachedDay(picked, dayKey)) return;
     const gen = (dayLoadGenRef.current += 1);
-    setDayPastRowsLoading(true);
+    monthLoadGenRef.current += 1;
+    setReadyDayLoad(null);
+    setReadyMonthLoad(null);
+    const pending = new Set<MapLoadSource>(['purple-air', 'clarity']);
+    reportLoadSources(sourcesInOrder(pending));
     void (async () => {
-      try {
-        const { startIso, endIso, dayKey } = localDayBoundsForOffset(offset);
-        const res = await fetchSensorReadingsBetweenRecordedTimes(startIso, endIso);
-        if (gen !== dayLoadGenRef.current) return;
-        if (res.error) {
-          setPastDayAverageAqiTimeseries([]);
-          setPastDayPurpleAir([]);
-          setPastDayClarity([]);
-          return;
-        }
-        setPastDayPurpleAir(res.purpleAir ?? []);
-        setPastDayClarity(res.clarity ?? []);
-        const seriesAll = buildAverageAqiTimeseriesFromFeeds(res.purpleAir, res.clarity);
-        const series = seriesAll.filter((p) => dateKeyLocal(new Date(p.time)) === dayKey);
-        const timesAsc = series
-          .map((p) => p.time)
-          .filter((t) => Number.isFinite(new Date(t).getTime()))
-          .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-        setPastDayAverageAqiTimeseries(series);
-        const latest = timesAsc.at(-1);
-        if (latest) onSelectRecordedTime(latest);
-      } finally {
-        if (gen === dayLoadGenRef.current) setDayPastRowsLoading(false);
+      const res = await fetchSensorReadingsBetweenRecordedTimes(startIso, endIso, {
+        onFinish: (source) => {
+          if (gen !== dayLoadGenRef.current) return;
+          pending.delete(source);
+          const next = sourcesInOrder(pending);
+          // Keep the splash up after the last response; the commit effect releases it.
+          if (next.length > 0) reportLoadSources(next);
+        },
+      });
+      if (gen !== dayLoadGenRef.current) return;
+      if (res.error) {
+        reportLoadSources([]);
+        return;
       }
+      const purpleAirRows = res.purpleAir ?? [];
+      const clarityRows = res.clarity ?? [];
+      onIngestSensorReadings(purpleAirRows, clarityRows);
+      storeDayBundles(purpleAirRows, clarityRows);
+      const series = buildAverageAqiTimeseriesFromFeeds(purpleAirRows, clarityRows).filter(
+        (point) => dateKeyLocal(new Date(point.time)) === dayKey,
+      );
+      setReadyDayLoad({
+        gen,
+        label: picked,
+        purpleAir: purpleAirRows,
+        clarity: clarityRows,
+        series,
+      });
     })();
   }, [
-    onSelectRecordedTime,
-    onTimelineIndexChange,
+    applyCachedDay,
+    applyTodayImmediately,
+    loadCoverOpaque,
+    onIngestSensorReadings,
+    readyDayLoad,
+    reportLoadSources,
     selectedDayLabel,
+    storeDayBundles,
     timeFilterMode,
-    timelineTimesAsc,
   ]);
 
-  /** Loads one calendar month. "This Month" uses the rolling daily feed. */
+  /** Loads one calendar month: daily rows and every sensor reading in that window. */
   const selectMonthLabel = useCallback((picked: string) => {
-    if (timeFilterMode === 'Month' && picked === selectedMonthLabel) return;
-    setTimeFilterMode('Month');
-    setSelectedMonthLabel(picked);
+    if (timeFilterMode === 'Month' && picked === selectedMonthLabel && readyMonthLoad == null) return;
+    const cachedRows = monthBundleRef.current.get(picked);
+    if (cachedRows) {
+      monthLoadGenRef.current += 1;
+      dayLoadGenRef.current += 1;
+      setReadyDayLoad(null);
+      setReadyMonthLoad(null);
+      reportLoadSources([]);
+      setTimeFilterMode('Month');
+      setSelectedMonthLabel(picked);
+      setCalendarRows(cachedRows);
+      setMonthRowsLoading(false);
+      return;
+    }
     const gen = (monthLoadGenRef.current += 1);
-    setMonthRowsLoading(true);
+    dayLoadGenRef.current += 1;
+    setReadyDayLoad(null);
+    setReadyMonthLoad(null);
+    const monthStart = monthLabelToStartDate(picked);
+    const monthEnd = new Date(
+      monthStart.getFullYear(),
+      monthStart.getMonth() + 1,
+      0,
+      23,
+      59,
+      59,
+      999,
+    );
+    const bounds = picked === 'This Month'
+      ? rollingMonthChartBounds()
+      : { startIso: dailyAggregateQueryStartIso(monthStart), endIso: monthEnd.toISOString() };
+    const pending = new Set<MapLoadSource>(['purple-air', 'clarity', 'daily-aqi']);
+    reportLoadSources(sourcesInOrder(pending));
     void (async () => {
-      try {
-        const monthStart = monthLabelToStartDate(picked);
-        const monthEnd = new Date(
-          monthStart.getFullYear(),
-          monthStart.getMonth() + 1,
-          0,
-          23,
-          59,
-          59,
-          999,
-        );
-        const res =
-          picked === 'This Month'
-            ? await fetchDailySensorAqiCalendarRows()
-            : await fetchDailySensorAqiCalendarRowsForMonth(
-                monthStart.toISOString(),
-                monthEnd.toISOString(),
-              );
+      const publish = () => {
         if (gen !== monthLoadGenRef.current) return;
-        if (!res.error && res.data) setCalendarRows(res.data);
-      } finally {
-        if (gen === monthLoadGenRef.current) setMonthRowsLoading(false);
+        const next = sourcesInOrder(pending);
+        if (next.length > 0) reportLoadSources(next);
+      };
+      const [dailyRes, sensorRes] = await Promise.all([
+        fetchDailySensorAqiBetweenRecordedTimes(bounds.startIso, bounds.endIso).then((result) => {
+          pending.delete('daily-aqi');
+          publish();
+          return result;
+        }),
+        fetchSensorReadingsBetweenRecordedTimes(bounds.startIso, bounds.endIso, {
+          onFinish: (source) => {
+            pending.delete(source);
+            publish();
+          },
+        }),
+      ]);
+      if (gen !== monthLoadGenRef.current) return;
+      if (dailyRes.error && sensorRes.error) {
+        reportLoadSources([]);
+        return;
       }
+      const rows = dailyRes.data ?? [];
+      const purpleAirRows = sensorRes.purpleAir ?? [];
+      const clarityRows = sensorRes.clarity ?? [];
+      if (!dailyRes.error) onIngestDailySnapshots(rows);
+      if (!sensorRes.error) {
+        onIngestSensorReadings(purpleAirRows, clarityRows);
+        storeDayBundles(purpleAirRows, clarityRows);
+      }
+      monthBundleRef.current.set(picked, rows);
+      setReadyMonthLoad({ gen, label: picked, rows });
     })();
-  }, [selectedMonthLabel, timeFilterMode]);
+  }, [
+    onIngestDailySnapshots,
+    onIngestSensorReadings,
+    readyMonthLoad,
+    reportLoadSources,
+    selectedMonthLabel,
+    storeDayBundles,
+    timeFilterMode,
+  ]);
 
   /** Day resets to Today. Month keeps the month already selected. */
   const selectTimeFilterMode = useCallback(
@@ -669,10 +861,49 @@ export function SsfAirQualityScreen({
         selectDayLabel('Today');
         return;
       }
-      setTimeFilterMode('Month');
+      selectMonthLabel(selectedMonthLabel);
     },
-    [selectDayLabel, timeFilterMode],
+    [selectDayLabel, selectMonthLabel, selectedMonthLabel, timeFilterMode],
   );
+
+  // Commit a finished day/month fetch only after the splash is fully opaque.
+  useEffect(() => {
+    if (!loadCoverOpaque || readyDayLoad == null) return;
+    if (readyDayLoad.gen !== dayLoadGenRef.current) {
+      setReadyDayLoad(null);
+      return;
+    }
+    awaitingCoverReleaseRef.current = true;
+    setCoverReleaseTick((tick) => tick + 1);
+    setTimeFilterMode('Day');
+    setSelectedDayLabel(readyDayLoad.label);
+    if (readyDayLoad.label === 'Today') {
+      setPastDayAverageAqiTimeseries([]);
+      setPastDayPurpleAir([]);
+      setPastDayClarity([]);
+    } else {
+      setPastDayPurpleAir(readyDayLoad.purpleAir);
+      setPastDayClarity(readyDayLoad.clarity);
+      setPastDayAverageAqiTimeseries(readyDayLoad.series);
+    }
+    setDayPastRowsLoading(false);
+    setReadyDayLoad(null);
+  }, [loadCoverOpaque, readyDayLoad]);
+
+  useEffect(() => {
+    if (!loadCoverOpaque || readyMonthLoad == null) return;
+    if (readyMonthLoad.gen !== monthLoadGenRef.current) {
+      setReadyMonthLoad(null);
+      return;
+    }
+    awaitingCoverReleaseRef.current = true;
+    setCoverReleaseTick((tick) => tick + 1);
+    setTimeFilterMode('Month');
+    setSelectedMonthLabel(readyMonthLoad.label);
+    setCalendarRows(readyMonthLoad.rows);
+    setMonthRowsLoading(false);
+    setReadyMonthLoad(null);
+  }, [loadCoverOpaque, readyMonthLoad]);
 
   /**
    * Scrub chart model for TimeRangeModule. Shape is always { points, ticks, selectedPosition }.
@@ -856,6 +1087,12 @@ export function SsfAirQualityScreen({
   const showInsufficientOverlay =
     pendingNoDataBucketTime != null ||
     (!isDayHourlyMode && !viewingLive && insufficientData);
+  const insufficientSubtitle =
+    pendingNoDataBucketTime == null
+      ? content.insufficientDataSubtitle
+      : timeFilterMode === 'Month'
+        ? content.noDailyReadingSubtitle
+        : content.noHourlyReadingSubtitle;
   const mapSensors = isDayHourlyMode
     ? mapDisplaySensors
     : showInsufficientOverlay
@@ -925,6 +1162,13 @@ export function SsfAirQualityScreen({
     timeFilterMode,
     timelineTimesAsc,
   ]);
+
+  // Runs after the filter effect above so the timeline move and the splash release batch together.
+  useEffect(() => {
+    if (!awaitingCoverReleaseRef.current) return;
+    awaitingCoverReleaseRef.current = false;
+    reportLoadSources([]);
+  }, [coverReleaseTick, reportLoadSources]);
 
   /**
    * Bridge TimeRangeModule scrub → useSsfAirQuality timeline.
@@ -1063,11 +1307,7 @@ export function SsfAirQualityScreen({
                     <Ionicons name="cloud-offline-outline" size={22} color="#475569" />
                   </View>
                   <Text style={styles.insufficientTitle}>{content.insufficientDataTitle}</Text>
-                  <Text style={styles.insufficientSubtitle}>
-                    {pendingNoDataBucketTime != null
-                      ? content.noHourlyReadingSubtitle
-                      : content.insufficientDataSubtitle}
-                  </Text>
+                  <Text style={styles.insufficientSubtitle}>{insufficientSubtitle}</Text>
                 </View>
               </View>
             ) : null}

@@ -39,6 +39,22 @@ function alignLocalMsDownToHour(ms: number): number {
   return d.getTime();
 }
 
+/**
+ * Skew allowance in front of the first Today hour.
+ * Pipeline stamps land a few seconds after the hour, and client clocks can run ahead of `time`.
+ */
+export const TIMELINE_EDGE_BUFFER_MS = 15 * 60 * 1000;
+
+/** Local hour containing (now − 24h). This is the first bucket on the Today scrubber. */
+export function rollingTodayWindowStartMs(nowMs = Date.now()): number {
+  return alignLocalMsDownToHour(nowMs - 24 * HOUR_MS);
+}
+
+/** Inclusive query start for Today: first scrubber hour, minus the skew buffer. */
+export function rollingTodayQueryFromMs(nowMs = Date.now()): number {
+  return rollingTodayWindowStartMs(nowMs) - TIMELINE_EDGE_BUFFER_MS;
+}
+
 const DAY_SCRUBBER_TICK_TARGETS: Array<{ hour: number; label: string }> = [
   { hour: 6, label: '6a' },
   { hour: 0, label: '12a' },
@@ -114,12 +130,11 @@ export function generateLocalCalendarDayHourlySlotIsos(dayKey: string): string[]
 
 /**
  * Hour-top ISO strings for the rolling "Today" chart.
- * Strict last-24h floor through min(now, latest reading), aligned to hour boundaries.
+ * First slot is the local hour containing (now − 24h); last slot follows the latest reading.
  */
-export function generateRolling24hHourlySlotIsos(averagePairs: AvgAqiPair[]): string[] {
-  const nowMs = Date.now();
+export function generateRolling24hHourlySlotIsos(averagePairs: AvgAqiPair[], nowMs = Date.now()): string[] {
   const strictStart = nowMs - 24 * HOUR_MS;
-  let t = alignLocalMsDownToHour(strictStart);
+  let t = rollingTodayWindowStartMs(nowMs);
 
   let maxDataMs = -Infinity;
   for (const p of averagePairs) {

@@ -1,15 +1,17 @@
 /**
  * Education tab screen (rendered from App.tsx).
  *
- * Scrollable page: PM2.5 primer, expandable EPA AQI category table, interactive health
- * impacts (AqiHealthExplorer), and tap-to-expand YouTube rows. Copy and
- * level metadata come from lib/education/educationContent; resets expanded rows/videos on language change.
+ * Scrollable page: PM2.5 primer with a source illustration, expandable EPA AQI category
+ * table, interactive health impacts (AqiHealthExplorer), and how-to videos that open in a modal player. Copy and
+ * level metadata come from lib/education/educationContent; resets expanded rows and the open video on language change.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
+  Dimensions,
   Image,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   Share,
@@ -19,7 +21,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useAppLanguage } from '../../contexts/LanguageProvider';
 import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../shell/GlobalLanguageSwitch';
@@ -28,6 +30,7 @@ import {
   buildYouTubeEmbedHtml,
   educationCopy,
   educationTheme,
+  EDUCATION_PAGE_PADDING_H,
   EDUCATION_FEEDBACK_EMAIL,
   EDUCATION_PRIVACY_POLICY_URL,
   youtubeThumbnailUri,
@@ -37,7 +40,9 @@ import {
   type EducationVideoItem,
 } from '../../lib/education/educationContent';
 import { AqiHealthExplorer } from './AqiHealthExplorer';
+import { PmSourceIllustration } from './PmSourceIllustration';
 import Animated, {
+  Easing,
   Extrapolation,
   interpolate,
   useAnimatedStyle,
@@ -45,12 +50,22 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-/** Height animation when an AQI table row expands or collapses. */
-const EXPAND_DURATION_MS = 280;
-/** Collapsed row shows only the colored category bar at this height. */
-const COLLAPSED_BAR_HEIGHT = 48;
+/** Height and slide animation when an AQI category opens or closes. */
+const EXPAND_DURATION_MS = 460;
+/** Full-width collapsed band. Tall enough for a two-line category name. */
+const COLLAPSED_BAR_HEIGHT = 60;
+/** Colored rail the category name settles into once the row is open. */
+const LEFT_COL_WIDTH = 118;
+/** Page inset the category bands cancel so they run edge to edge. */
+const EDUCATION_CONTENT_PADDING_H = EDUCATION_PAGE_PADDING_H;
+/** Keeps a centered collapsed label clear of the chevron on both sides. */
+const COLLAPSED_LABEL_GUTTER = 44;
+/** Horizontal padding of the label once it sits in the side rail. */
+const EXPANDED_LABEL_GUTTER = 8;
+/** Range line plus the gap above it. Matches the hidden measurer. */
+const RANGE_BLOCK_HEIGHT = 18;
 
-/** Inline WebView player for an expanded video card (embed HTML from educationContent). */
+/** WebView player for the video modal (embed HTML from educationContent, autoplay on). */
 function YouTubeEmbed({ videoId }: { videoId: string }) {
   return (
     <WebView
@@ -90,22 +105,19 @@ function EducationSection({ stepLabel, title, subtitle, children }: EducationSec
 
 type VideoLearningCardProps = {
   video: EducationVideoItem;
-  expanded: boolean;
   tapHint: string;
-  playingHint: string;
   onPress: () => void;
 };
 
-/** Thumbnail row; expands below to show YouTubeEmbed when selected (one video at a time). */
-function VideoLearningCard({ video, expanded, tapHint, playingHint, onPress }: VideoLearningCardProps) {
+/** Thumbnail row; tap opens VideoPlayerModal. */
+function VideoLearningCard({ video, tapHint, onPress }: VideoLearningCardProps) {
   return (
     <View style={styles.videoRow}>
       <Pressable
         onPress={onPress}
         style={styles.videoRowPressable}
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        accessibilityLabel={`${video.title}. ${expanded ? playingHint : tapHint}`}
+        accessibilityLabel={`${video.title}. ${tapHint}`}
       >
         <View style={styles.videoRowMain}>
           <Image source={{ uri: youtubeThumbnailUri(video.videoId) }} style={styles.videoThumbnail} />
@@ -113,21 +125,78 @@ function VideoLearningCard({ video, expanded, tapHint, playingHint, onPress }: V
             <Text style={styles.videoTitle} numberOfLines={2}>
               {video.title}
             </Text>
-            <Text style={styles.videoHint}>{expanded ? playingHint : tapHint}</Text>
+            <Text style={styles.videoHint}>{tapHint}</Text>
           </View>
-          <Ionicons
-            name={expanded ? 'chevron-up' : 'play'}
-            size={16}
-            color={educationTheme.titleColor}
-          />
+          <Ionicons name="play" size={16} color={educationTheme.titleColor} />
         </View>
       </Pressable>
-      {expanded ? (
-        <View style={styles.videoFrame}>
-          <YouTubeEmbed videoId={video.videoId} />
-        </View>
-      ) : null}
     </View>
+  );
+}
+
+type VideoPlayerModalProps = {
+  video: EducationVideoItem | null;
+  closeLabel: string;
+  onClose: () => void;
+};
+
+/** Dimmed overlay with a 16:9 player. The WebView mounts after the modal is shown so autoplay runs on each open. */
+function VideoPlayerModal({ video, closeLabel, onClose }: VideoPlayerModalProps) {
+  const insets = useSafeAreaInsets();
+  const [playerMounted, setPlayerMounted] = useState(false);
+
+  useEffect(() => {
+    if (video == null) setPlayerMounted(false);
+  }, [video]);
+
+  return (
+    <Modal
+      visible={video != null}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+      onShow={() => setPlayerMounted(true)}
+    >
+      <View style={styles.videoModalRoot}>
+        <Pressable
+          style={styles.videoModalBackdrop}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel}
+        />
+        {video ? (
+          <View
+            style={[
+              styles.videoModalCard,
+              {
+                marginHorizontal: 20,
+                marginTop: insets.top + 12,
+                marginBottom: insets.bottom + 12,
+              },
+            ]}
+          >
+            <View style={styles.videoModalHeader}>
+              <Text style={styles.videoModalTitle} numberOfLines={2}>
+                {video.title}
+              </Text>
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel={closeLabel}
+                hitSlop={8}
+                style={styles.videoModalClose}
+              >
+                <Ionicons name="close" size={22} color={educationTheme.titleColor} />
+              </Pressable>
+            </View>
+            <View style={styles.videoModalPlayer}>
+              {playerMounted ? <YouTubeEmbed key={video.videoId} videoId={video.videoId} /> : null}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
   );
 }
 
@@ -138,44 +207,38 @@ type AqiLevelBodyProps = {
   sensitiveGroups: string[];
 };
 
-/** Expanded row content: colored band, advice bullets, optional sensitive groups (USG), action chips. */
-function AqiLevelBody({
+/** Advice, sensitive-group list, and action chips shown beside an open category. */
+function AqiLevelDetails({
   level,
   showSensitiveGroups,
   sensitiveGroupsTitle,
   sensitiveGroups,
 }: AqiLevelBodyProps) {
   return (
-    <View style={styles.levelBody}>
-      <View style={[styles.levelLeft, { backgroundColor: level.leftColor }]}>
-        <Text style={[styles.levelLabel, { color: level.barFg }]}>{level.label}</Text>
-        <Text style={[styles.levelRange, { color: level.barFg }]}>{level.range}</Text>
-      </View>
-      <View style={styles.levelRight}>
-        {level.advice.map((line) => (
-          <Text key={`${level.label}-${line}`} style={styles.adviceLine}>
-            {'\u2022'} {line}
-          </Text>
-        ))}
-        {showSensitiveGroups ? (
-          <View style={styles.sensitiveSection}>
-            <Text style={styles.sensitiveTitle}>{sensitiveGroupsTitle}</Text>
-            {sensitiveGroups.map((group) => (
-              <Text key={group} style={styles.sensitiveItem}>
-                {'\u2022'} {group}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-        <View style={styles.actionWrap}>
-          {level.actions.map((action) => (
-            <View key={`${level.label}-${action}`} style={styles.actionTag}>
-              <Text style={styles.actionTagText}>{action}</Text>
-            </View>
+    <>
+      {level.advice.map((line) => (
+        <Text key={`${level.id}-${line}`} style={styles.adviceLine}>
+          {'\u2022'} {line}
+        </Text>
+      ))}
+      {showSensitiveGroups ? (
+        <View style={styles.sensitiveSection}>
+          <Text style={styles.sensitiveTitle}>{sensitiveGroupsTitle}</Text>
+          {sensitiveGroups.map((group) => (
+            <Text key={group} style={styles.sensitiveItem}>
+              {'\u2022'} {group}
+            </Text>
           ))}
         </View>
+      ) : null}
+      <View style={styles.actionWrap}>
+        {level.actions.map((action) => (
+          <View key={`${level.id}-${action}`} style={styles.actionTag}>
+            <Text style={styles.actionTagText}>{action}</Text>
+          </View>
+        ))}
       </View>
-    </View>
+    </>
   );
 }
 
@@ -189,7 +252,9 @@ type AqiCategoryRowProps = {
 };
 
 /**
- * Single accordion row in the AQI table: collapsed colored bar animates to full advice panel.
+ * Full-width AQI band. Opening shrinks the color to a left rail (the name rides
+ * with it) while the guidance sheet slides in from the right. One pressable
+ * covers the row, so a second tap on an open category closes it.
  * Only one row expanded at a time (controlled by EducationHubScreen).
  */
 function AqiCategoryRow({
@@ -200,8 +265,8 @@ function AqiCategoryRow({
   sensitiveGroups,
   onToggle,
 }: AqiCategoryRowProps) {
-  const levelBody = (
-    <AqiLevelBody
+  const renderDetails = () => (
+    <AqiLevelDetails
       level={level}
       showSensitiveGroups={showSensitiveGroups}
       sensitiveGroupsTitle={sensitiveGroupsTitle}
@@ -209,47 +274,90 @@ function AqiCategoryRow({
     />
   );
   const progress = useSharedValue(expanded ? 1 : 0);
-  /** Measured off-screen so animated height can interpolate collapsed bar → full body. */
-  const [bodyHeight, setBodyHeight] = useState(0);
+  const rowWidth = useSharedValue(Dimensions.get('window').width);
+  /** Measured off-screen so height can grow from the band to the full guidance. */
+  const bodyHeight = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withTiming(expanded ? 1 : 0, { duration: EXPAND_DURATION_MS });
+    progress.value = withTiming(expanded ? 1 : 0, {
+      duration: EXPAND_DURATION_MS,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+    });
   }, [expanded, progress]);
 
-  const onBodyLayout = useCallback((event: LayoutChangeEvent) => {
-    const nextHeight = Math.ceil(event.nativeEvent.layout.height);
-    if (nextHeight > 0) {
-      setBodyHeight((prev) => (prev === nextHeight ? prev : nextHeight));
-    }
-  }, []);
+  const onRowLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextWidth = Math.round(event.nativeEvent.layout.width);
+      if (nextWidth > 0 && nextWidth !== rowWidth.value) {
+        rowWidth.value = nextWidth;
+      }
+    },
+    [rowWidth],
+  );
+
+  const onBodyLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = Math.ceil(event.nativeEvent.layout.height);
+      if (nextHeight > 0 && nextHeight !== bodyHeight.value) {
+        bodyHeight.value = nextHeight;
+      }
+    },
+    [bodyHeight],
+  );
 
   const containerStyle = useAnimatedStyle(() => {
-    const targetHeight =
-      bodyHeight > 0
-        ? interpolate(progress.value, [0, 1], [COLLAPSED_BAR_HEIGHT, bodyHeight], Extrapolation.CLAMP)
-        : COLLAPSED_BAR_HEIGHT;
-    return { height: targetHeight, overflow: 'hidden' as const };
+    const expandedHeight = bodyHeight.value > 0 ? bodyHeight.value : COLLAPSED_BAR_HEIGHT;
+    return {
+      height: interpolate(
+        progress.value,
+        [0, 1],
+        [COLLAPSED_BAR_HEIGHT, expandedHeight],
+        Extrapolation.CLAMP,
+      ),
+    };
   });
 
-  const barStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.45], [1, 0], Extrapolation.CLAMP),
+  const colorStyle = useAnimatedStyle(() => ({
+    width: interpolate(progress.value, [0, 1], [rowWidth.value, LEFT_COL_WIDTH], Extrapolation.CLAMP),
+  }));
+
+  const labelInsetStyle = useAnimatedStyle(() => ({
+    paddingHorizontal: interpolate(
+      progress.value,
+      [0, 1],
+      [COLLAPSED_LABEL_GUTTER, EXPANDED_LABEL_GUTTER],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
+  const rangeStyle = useAnimatedStyle(() => ({
+    height: interpolate(progress.value, [0.15, 1], [0, RANGE_BLOCK_HEIGHT], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.3, 0.75], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  const sheetStyle = useAnimatedStyle(() => ({
     transform: [
       {
-        translateY: interpolate(progress.value, [0, 1], [0, -6], Extrapolation.CLAMP),
+        translateX: interpolate(
+          progress.value,
+          [0, 1],
+          [Math.max(0, rowWidth.value - LEFT_COL_WIDTH), 0],
+          Extrapolation.CLAMP,
+        ),
       },
     ],
   }));
 
-  const bodyRevealStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0.2, 1], [0, 1], Extrapolation.CLAMP),
+  const copyStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.02, 0.32], [0, 1], Extrapolation.CLAMP),
     transform: [
       {
-        translateY: interpolate(progress.value, [0, 1], [8, 0], Extrapolation.CLAMP),
+        translateX: interpolate(progress.value, [0, 1], [36, 0], Extrapolation.CLAMP),
       },
     ],
   }));
 
-  const chevronStyle = useAnimatedStyle(() => ({
+  const chevronSpinStyle = useAnimatedStyle(() => ({
     transform: [
       {
         rotate: `${interpolate(progress.value, [0, 1], [0, 180], Extrapolation.CLAMP)}deg`,
@@ -257,50 +365,70 @@ function AqiCategoryRow({
     ],
   }));
 
+  const chevronOnColorStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.04, 0.22], [1, 0], Extrapolation.CLAMP),
+  }));
+
+  const chevronOnSheetStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.04, 0.22], [0, 1], Extrapolation.CLAMP),
+  }));
+
   return (
     <View style={styles.tableRow}>
-      <Animated.View style={containerStyle}>
-        <Animated.View
-          style={[styles.collapsedBar, { backgroundColor: level.leftColor }, barStyle]}
-          pointerEvents={expanded ? 'none' : 'auto'}
-        >
-          <Pressable
-            onPress={onToggle}
-            style={styles.collapsedPressable}
-            accessibilityRole="button"
-            accessibilityState={{ expanded }}
-            accessibilityLabel={`${level.label}, ${level.range}`}
+      <Pressable
+        onPress={onToggle}
+        onLayout={onRowLayout}
+        style={({ pressed }) => [styles.rowPressable, pressed && styles.rowPressed]}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={`${level.label}, ${level.range}`}
+      >
+        <Animated.View style={[styles.rowClip, containerStyle]}>
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.colorPanel, { backgroundColor: level.leftColor }, colorStyle]}
           >
-            <Text style={[styles.collapsedTitle, { color: level.barFg }]} numberOfLines={2}>
-              {level.label}
-            </Text>
-            <Animated.View style={chevronStyle}>
+            <Animated.View style={[styles.labelInset, labelInsetStyle]}>
+              <Text style={[styles.levelLabel, { color: level.barFg }]}>{level.label}</Text>
+              <Animated.View style={[styles.rangeWrap, rangeStyle]}>
+                <Text style={[styles.levelRange, { color: level.barFg }]}>{level.range}</Text>
+              </Animated.View>
+            </Animated.View>
+          </Animated.View>
+
+          <Animated.View pointerEvents="none" style={[styles.sheet, sheetStyle]}>
+            <Animated.View style={copyStyle}>
+              <View style={styles.levelRight}>{renderDetails()}</View>
+            </Animated.View>
+          </Animated.View>
+
+          <Animated.View style={[styles.chevron, chevronSpinStyle]} pointerEvents="none">
+            <Animated.View style={chevronOnColorStyle}>
               <Ionicons name="chevron-down" size={18} color={level.barFg} />
             </Animated.View>
-          </Pressable>
+            <Animated.View style={[styles.chevronOnSheet, chevronOnSheetStyle]}>
+              <Ionicons name="chevron-down" size={18} color="#64748b" />
+            </Animated.View>
+          </Animated.View>
         </Animated.View>
+      </Pressable>
 
-        <Animated.View style={[styles.expandedLayer, bodyRevealStyle]} pointerEvents={expanded ? 'auto' : 'none'}>
-          <Pressable
-            onPress={onToggle}
-            style={styles.expandedPressable}
-            accessibilityRole="button"
-            accessibilityState={{ expanded }}
-            accessibilityLabel={`${level.label}, ${level.range}`}
-          >
-            {levelBody}
-            <View style={styles.expandedChevron}>
-              <Animated.View style={chevronStyle}>
-                <Ionicons name="chevron-down" size={16} color="#64748b" />
-              </Animated.View>
-            </View>
-          </Pressable>
-        </Animated.View>
-      </Animated.View>
-
-      {/* Invisible duplicate of level body — drives height without affecting touch targets. */}
-      <View style={styles.measureHost} pointerEvents="none">
-        <View onLayout={onBodyLayout}>{levelBody}</View>
+      {/* Invisible copy of the open layout — drives height without taking touches. */}
+      <View
+        style={styles.measureHost}
+        pointerEvents="none"
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        collapsable={false}
+      >
+        <View style={styles.measureRow} onLayout={onBodyLayout} collapsable={false}>
+          <View style={styles.measureLeft}>
+            <Text style={[styles.levelLabel, { color: level.barFg }]}>{level.label}</Text>
+            <Text style={[styles.levelRange, { color: level.barFg }]}>{level.range}</Text>
+          </View>
+          <View style={styles.measureRight}>{renderDetails()}</View>
+        </View>
       </View>
     </View>
   );
@@ -323,8 +451,12 @@ export function EducationHubScreen() {
     setExpandedLevelId((current) => (current === levelId ? null : levelId));
   }, []);
 
-  const onToggleVideo = useCallback((videoId: string) => {
-    setActiveVideoId((current) => (current === videoId ? null : videoId));
+  const onOpenVideo = useCallback((videoId: string) => {
+    setActiveVideoId(videoId);
+  }, []);
+
+  const onCloseVideo = useCallback(() => {
+    setActiveVideoId(null);
   }, []);
 
   const onPrivacyPress = useCallback(() => {
@@ -371,6 +503,8 @@ export function EducationHubScreen() {
     })();
   }, [copy]);
 
+  const activeVideo = copy.videos.find((video) => video.videoId === activeVideoId) ?? null;
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
@@ -390,6 +524,7 @@ export function EducationHubScreen() {
               {paragraph}
             </Text>
           ))}
+          <PmSourceIllustration />
         </EducationSection>
 
         <EducationSection
@@ -430,10 +565,8 @@ export function EducationHubScreen() {
               <VideoLearningCard
                 key={video.videoId}
                 video={video}
-                expanded={activeVideoId === video.videoId}
                 tapHint={copy.videoTapHint}
-                playingHint={copy.videoPlayingHint}
-                onPress={() => onToggleVideo(video.videoId)}
+                onPress={() => onOpenVideo(video.videoId)}
               />
             ))}
           </View>
@@ -462,6 +595,7 @@ export function EducationHubScreen() {
           <Text style={styles.pageFooterCopyright}>{copy.footerCopyright}</Text>
         </View>
       </ScrollView>
+      <VideoPlayerModal video={activeVideo} closeLabel={copy.videoCloseLabel} onClose={onCloseVideo} />
     </SafeAreaView>
   );
 }
@@ -475,7 +609,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: 22,
+    paddingHorizontal: EDUCATION_CONTENT_PADDING_H,
     paddingTop: GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
     paddingBottom: 36,
   },
@@ -532,50 +666,58 @@ const styles = StyleSheet.create({
     color: '#334155',
   },
   aqiTable: {
-    overflow: 'hidden',
+    marginHorizontal: -EDUCATION_CONTENT_PADDING_H,
   },
   tableRow: {
     position: 'relative',
   },
-  collapsedBar: {
+  rowPressable: {
+    width: '100%',
+  },
+  rowPressed: {
+    opacity: 0.94,
+  },
+  rowClip: {
+    overflow: 'hidden',
+    backgroundColor: '#ffffff',
+  },
+  colorPanel: {
     position: 'absolute',
     top: 0,
+    bottom: 0,
     left: 0,
+    overflow: 'hidden',
+    zIndex: 1,
+    justifyContent: 'center',
+  },
+  labelInset: {
+    width: '100%',
+  },
+  rangeWrap: {
+    width: '100%',
+    overflow: 'hidden',
+  },
+  sheet: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: LEFT_COL_WIDTH,
     right: 0,
-    height: COLLAPSED_BAR_HEIGHT,
+    backgroundColor: '#ffffff',
     zIndex: 2,
   },
-  collapsedPressable: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    minHeight: COLLAPSED_BAR_HEIGHT,
+  chevron: {
+    position: 'absolute',
+    top: (COLLAPSED_BAR_HEIGHT - 18) / 2,
+    right: 16,
+    zIndex: 3,
+    width: 18,
+    height: 18,
   },
-  collapsedTitle: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.1,
-    lineHeight: 18,
-    paddingRight: 8,
-  },
-  expandedLayer: {
+  chevronOnSheet: {
     position: 'absolute',
     top: 0,
     left: 0,
-    right: 0,
-    zIndex: 1,
-  },
-  expandedPressable: {
-    position: 'relative',
-  },
-  expandedChevron: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    zIndex: 3,
   },
   measureHost: {
     position: 'absolute',
@@ -584,39 +726,48 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: -1,
   },
-  levelBody: {
+  measureRow: {
     flexDirection: 'row',
-    backgroundColor: educationTheme.cardBackground,
+    alignItems: 'stretch',
   },
-  levelLeft: {
-    width: 92,
-    minHeight: 120,
+  measureLeft: {
+    width: LEFT_COL_WIDTH,
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: EXPANDED_LABEL_GUTTER,
     paddingVertical: 12,
   },
   levelLabel: {
-    fontSize: 13,
+    width: '100%',
+    fontSize: 15,
     fontWeight: '700',
     letterSpacing: 0.1,
-    lineHeight: 17,
+    lineHeight: 20,
     textAlign: 'center',
+    includeFontPadding: false,
   },
   levelRange: {
-    fontSize: 10,
+    width: '100%',
+    fontSize: 11,
     fontWeight: '600',
     letterSpacing: 0.2,
     marginTop: 4,
-    lineHeight: 13,
+    lineHeight: 14,
     textAlign: 'center',
+    includeFontPadding: false,
   },
   levelRight: {
+    paddingTop: 12,
+    paddingBottom: 14,
+    paddingLeft: 14,
+    paddingRight: 40,
+    gap: 4,
+  },
+  measureRight: {
     flex: 1,
-    paddingTop: 10,
-    paddingBottom: 10,
-    paddingLeft: 10,
-    paddingRight: 36,
+    paddingTop: 12,
+    paddingBottom: 14,
+    paddingLeft: 14,
+    paddingRight: 40,
     gap: 4,
   },
   adviceLine: {
@@ -700,11 +851,45 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     color: educationTheme.mutedColor,
   },
-  videoFrame: {
-    marginTop: 12,
+  videoModalRoot: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  videoModalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  videoModalCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
     overflow: 'hidden',
-    height: 200,
+  },
+  videoModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 16,
+    paddingRight: 8,
+    paddingVertical: 10,
+  },
+  videoModalTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    color: educationTheme.titleColor,
+  },
+  videoModalClose: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoModalPlayer: {
+    width: '100%',
+    aspectRatio: 16 / 9,
     backgroundColor: '#000000',
+    overflow: 'hidden',
   },
   videoPlayer: {
     flex: 1,

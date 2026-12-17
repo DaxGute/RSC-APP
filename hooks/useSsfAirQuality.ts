@@ -2,7 +2,7 @@
  * Shared air-quality data layer for the map and graph tabs (mounted once in App.tsx).
  *
  * Live mode: poll PurpleAir + Clarity every POLL_INTERVAL_MS, show latest timestamp.
- * Historical mode: scrub timeline → cache or fetch snapshot, recompute kriging per slot.
+ * Historical mode: day/month loads fill the snapshot cache; scrubbing only reads that cache.
  *
  * Consumers receive `sensors` / `kriging` already switched for live vs historical;
  * they should not branch on `viewingLive` for display data (only for UX like reminders).
@@ -13,33 +13,34 @@ import type { ClarityRow, CurrentKrigingRow, DailySensorAqiRow, PurpleAirRow } f
 import { pm25ToAqi } from '../lib/shell/airQualityBreakpoints';
 import {
   fetchDistinctPipelineTimes,
-  fetchDailySensorAqiAtRecordedTime,
   fetchDailySensorAqiBetweenRecordedTimes,
   fetchSensorReadingsBetweenRecordedTimes,
-  fetchSensorReadingsAtRecordedTime,
   type FetchError,
 } from '../lib/shell/fetchAirQuality';
+import { rollingTodayQueryFromMs, rollingTodayWindowStartMs } from '../lib/map/mapTimelineHourly';
 import { HEATMAP_GRID_STEPS, recomputeKrigingFromSensors } from '../lib/map/recomputeKriging';
 import { normalizeSensorIndex, type SensorPoint } from '../lib/map/sensorTypes';
+import { sourcesInOrder, type MapLoadSource } from '../lib/shell/mapLoadActivity';
 
 export type { SensorPoint, SensorSource } from '../lib/map/sensorTypes';
 
 /** Live sensor poll interval (PurpleAir + Clarity). */
 const POLL_INTERVAL_MS = 30_000;
-/** Extra window on rolling 24h queries so pipeline `time` and client clocks do not clip rows. */
+/** Forward skew so a pipeline `time` slightly ahead of the client clock is still fetched. */
 const ROLLING_24H_TIME_WINDOW_BUFFER_MS = 15 * 60 * 1000;
-/** Rolling window for the map timeline scrubber and live poll queries. */
+/** Passed to distinct-time lookup; the Today start itself comes from the hour-aligned window. */
 const TIMELINE_HOURS_BACK = 24;
 /** Grid resolution for client-side kriging on historical slots (matches heatmap). */
 const HISTORICAL_KRIGING_GRID_STEPS = HEATMAP_GRID_STEPS;
 
-/** Query window with buffer so pipeline `time` values and client clock skew do not clip edge rows. */
-function rollingRecordedTimeBounds(): { fromIso: string; toIso: string } {
-  const nowMs = Date.now();
-  const buf = ROLLING_24H_TIME_WINDOW_BUFFER_MS;
+/**
+ * Sensor query window for the Today scrubber.
+ * Starts at the first local hour (plus skew buffer) so that hour's `:00` stamp is included.
+ */
+function rollingRecordedTimeBounds(nowMs = Date.now()): { fromIso: string; toIso: string } {
   return {
-    fromIso: new Date(nowMs - TIMELINE_HOURS_BACK * 60 * 60 * 1000 - buf).toISOString(),
-    toIso: new Date(nowMs + buf).toISOString(),
+    fromIso: new Date(rollingTodayQueryFromMs(nowMs)).toISOString(),
+    toIso: new Date(nowMs + ROLLING_24H_TIME_WINDOW_BUFFER_MS).toISOString(),
   };
 }
 
@@ -58,9 +59,14 @@ export type SsfAirQualityState = {
   selectRecordedTime: (recordedTime: string) => void;
   /** True when the scrubber is at the newest snapshot (uses live-polled data). */
   viewingLive: boolean;
-  /** Loading a historical snapshot from Supabase (scrubber not at live end). */
+  /**
+   * True only while a selected past time has no cached snapshot yet.
+   * Scrubbing does not fetch; day and month loads fill the cache.
+   */
   timelineLoading: boolean;
   insufficientData: boolean;
+  /** Sources currently being read for the map load splash. Empty when idle. */
+  loadSources: MapLoadSource[];
   liveAverageAqi: number | null;
   averageAqiTimeseries: Array<{ time: string; avgAqi: number }>;
 };
@@ -205,12 +211,13 @@ function buildAverageAqiTimeseries(
 }
 
 /**
- * Drop timeline slots outside the rolling 24h window.
+ * Drop timeline slots outside the Today scrubber.
+ * The floor is the first local hour, so the hourly stamp a few seconds after that hour is kept.
  * `preserveIso` keeps a calendar-picked timestamp visible even when it falls outside the window.
  */
 function trimTimesToRollingDay(timesAsc: string[], preserveIso?: string | null): string[] {
   const now = Date.now();
-  const floor = now - TIMELINE_HOURS_BACK * 60 * 60 * 1000;
+  const floor = rollingTodayWindowStartMs(now);
   const ceiling = now;
   const trimmed = timesAsc.filter((iso) => {
     const t = new Date(iso).getTime();
@@ -223,13 +230,24 @@ function trimTimesToRollingDay(timesAsc: string[], preserveIso?: string | null):
 }
 
 /** Cached or fetched display payload for one timeline timestamp. */
-type HistoricalSnapshot = { sensors: SensorPoint[]; kriging: CurrentKrigingRow[]; insufficientData: boolean };
+type HistoricalSnapshot = {
+  recordedTime: string;
+  sensors: SensorPoint[];
+  kriging: CurrentKrigingRow[];
+  insufficientData: boolean;
+};
 
 /**
  * Single source of truth for SSF air quality: live polling, timeline scrubbing, and kriging.
  * Mount once in App.tsx; pass state into map and graph screens.
  */
-export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promise<void> } {
+export function useSsfAirQuality(): SsfAirQualityState & {
+  refresh: () => Promise<void>;
+  /** Cache every timestamp in a PurpleAir + Clarity range so scrubbing stays local. */
+  ingestSensorReadings: (purpleAirRows: PurpleAirRow[], clarityRows: ClarityRow[]) => void;
+  /** Cache every timestamp in a daily_sensor_aqi range so scrubbing stays local. */
+  ingestDailySnapshots: (rows: DailySensorAqiRow[]) => void;
+} {
   // Live-end state: updated every poll; drives map/graph when scrubber is at newest time.
   const [purpleAir, setPurpleAir] = useState<PurpleAirRow[]>([]);
   const [clarity, setClarity] = useState<ClarityRow[]>([]);
@@ -238,16 +256,13 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<FetchError | null>(null);
 
-  // Timeline scrubber: index into `timelineTimesAsc`; historical branch uses `historicalDisplay`.
+  // Timeline scrubber: index into `timelineTimesAsc`. Past stamps come from `historicalCacheRef`.
   const [timelineTimesAsc, setTimelineTimesAsc] = useState<string[]>([]);
   const [timelineIndex, setTimelineIndex] = useState(0);
-  const [historicalDisplay, setHistoricalDisplay] = useState<HistoricalSnapshot | null>(null);
-  const [timelineLoading, setTimelineLoading] = useState(false);
-  const [insufficientData, setInsufficientData] = useState(false);
+  /** In-flight splash sources. Starts as the boot PurpleAir + Clarity read. */
+  const [loadSources, setLoadSources] = useState<MapLoadSource[]>(['purple-air', 'clarity']);
 
   const historicalCacheRef = useRef<Map<string, HistoricalSnapshot>>(new Map());
-  /** Fallback kriging when a sparse historical slot cannot be recomputed client-side. */
-  const latestKrigingRef = useRef<CurrentKrigingRow[]>([]);
   /** True once timeline index has been initialized to the live end at least once. */
   const timelineInitRef = useRef(false);
   /** Set by selectRecordedTime so trimTimesToRollingDay does not drop calendar picks outside 24h. */
@@ -256,6 +271,8 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
   const mounted = useRef(true);
   /** After the first successful map payload, background polls skip the loading overlay. */
   const hasDisplayedMapDataRef = useRef(false);
+  /** Named fetches currently contributing to `loadSources`, keyed by caller. */
+  const inflightRef = useRef(new Map<string, MapLoadSource[]>());
 
   /** Client-side kriging for one timestamp (live latest slot and historical scrub). */
   const recomputeHistoricalKriging = useCallback((sensorRows: SensorPoint[], recordedTime: string) => {
@@ -266,9 +283,37 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
     });
   }, []);
 
-  useEffect(() => {
-    latestKrigingRef.current = kriging;
-  }, [kriging]);
+  /** Store every timestamp from a day/month sensor read. Kriging is computed on first view. */
+  const rememberSnapshots = useCallback((entries: Map<string, SensorPoint[]>) => {
+    for (const [recordedTime, sensors] of entries) {
+      if (!recordedTime) continue;
+      historicalCacheRef.current.set(recordedTime, {
+        recordedTime,
+        sensors,
+        kriging: [],
+        insufficientData: sensors.length === 0,
+      });
+    }
+  }, []);
+
+  const ingestSensorReadings = useCallback(
+    (purpleAirRows: PurpleAirRow[], clarityRows: ClarityRow[]) => {
+      rememberSnapshots(groupSensorsByRecordedTime(purpleAirRows, clarityRows));
+    },
+    [rememberSnapshots],
+  );
+
+  const ingestDailySnapshots = useCallback(
+    (rows: DailySensorAqiRow[]) => {
+      const grouped = groupDailyRowsByTime(rows);
+      const entries = new Map<string, SensorPoint[]>();
+      for (const [recordedTime, bucket] of grouped) {
+        entries.set(recordedTime, toDailySensorPoints(bucket));
+      }
+      rememberSnapshots(entries);
+    },
+    [rememberSnapshots],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -281,7 +326,10 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
   // Either effect may set timelineInitRef; last successful fetch wins the initial live-end index.
   useEffect(() => {
     void (async () => {
-      const { times, error: tErr } = await fetchDistinctPipelineTimes(TIMELINE_HOURS_BACK);
+      const { times, error: tErr } = await fetchDistinctPipelineTimes(
+        TIMELINE_HOURS_BACK,
+        rollingTodayQueryFromMs(),
+      );
       if (!mounted.current || tErr) return;
       setTimelineTimesAsc((prev) => {
         const merged = trimTimesToRollingDay(mergeTimesAsc(prev, times), pinnedHistoricalTimeRef.current);
@@ -309,6 +357,7 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
         const sensorRows = toDailySensorPoints(rows);
         if (sensorRows.length === 0) continue;
         const snapshot: HistoricalSnapshot = {
+          recordedTime: t,
           sensors: sensorRows,
           kriging: recomputeHistoricalKriging(sensorRows, t),
           insufficientData: false,
@@ -330,14 +379,36 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
     };
   }, []);
 
+  /** Merge every caller's in-flight sources into the splash list. */
+  const publishInflight = useCallback((key: string, sources: MapLoadSource[] | null) => {
+    if (sources == null || sources.length === 0) inflightRef.current.delete(key);
+    else inflightRef.current.set(key, sources);
+    if (!mounted.current) return;
+    const merged = new Set<MapLoadSource>();
+    for (const list of inflightRef.current.values()) {
+      for (const source of list) merged.add(source);
+    }
+    setLoadSources(sourcesInOrder(merged));
+  }, []);
+
   /** Poll PurpleAir + Clarity for the rolling window; refresh live state and warm the cache. */
   const loadSensors = useCallback(async () => {
     const showLoadingOverlay = !hasDisplayedMapDataRef.current;
-    if (showLoadingOverlay) setLoading(true);
+    const pending = new Set<MapLoadSource>(['purple-air', 'clarity']);
+    if (showLoadingOverlay) {
+      setLoading(true);
+      publishInflight('sensors', sourcesInOrder(pending));
+    }
     setError(null);
     try {
       const { fromIso, toIso } = rollingRecordedTimeBounds();
-      const sensorsRes = await fetchSensorReadingsBetweenRecordedTimes(fromIso, toIso);
+      const sensorsRes = await fetchSensorReadingsBetweenRecordedTimes(fromIso, toIso, {
+        onFinish: (source) => {
+          if (!showLoadingOverlay) return;
+          pending.delete(source);
+          publishInflight('sensors', sourcesInOrder(pending));
+        },
+      });
       if (!mounted.current) return;
 
       const pa = sensorsRes.purpleAir ?? [];
@@ -365,6 +436,7 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
           const rows = groupedByTime.get(t) ?? [];
           if (rows.length === 0) continue;
           const snapshot: HistoricalSnapshot = {
+            recordedTime: t,
             sensors: rows,
             kriging: recomputeHistoricalKriging(rows, t),
             insufficientData: false,
@@ -391,9 +463,10 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
         setKriging([]);
       }
     } finally {
+      if (showLoadingOverlay) publishInflight('sensors', null);
       if (mounted.current && showLoadingOverlay) setLoading(false);
     }
-  }, []);
+  }, [publishInflight]);
 
   const viewingLive = useMemo(
     () => timelineTimesAsc.length > 0 && timelineIndex === timelineTimesAsc.length - 1,
@@ -416,84 +489,39 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
     });
   }, []);
 
-  // When scrubber leaves live end: resolve snapshot from cache or Supabase fetch.
-  useEffect(() => {
-    if (timelineTimesAsc.length === 0) return;
-    const liveEnd = timelineTimesAsc.length - 1;
-    if (timelineIndex === liveEnd) {
-      setHistoricalDisplay(null);
-      setTimelineLoading(false);
-      setInsufficientData(false);
-      return;
-    }
-
-    const t = timelineTimesAsc[timelineIndex];
-    const cached = historicalCacheRef.current.get(t);
-    if (cached) {
-      // Recompute on each selection so switching away from live always refreshes
-      // historical kriging with the configured 20x20 surface.
-      const recomputed = recomputeHistoricalKriging(cached.sensors, t);
-      const refreshed: HistoricalSnapshot = {
-        sensors: cached.sensors,
-        kriging: recomputed.length > 0 ? recomputed : cached.kriging,
-        insufficientData: cached.insufficientData,
+  const targetTime = timelineTimesAsc[timelineIndex] ?? null;
+  // Scrubbing never hits the network. A miss is an empty stamp until a day/month load fills it.
+  let resolvedHistorical: HistoricalSnapshot | null = null;
+  if (!viewingLive && targetTime != null) {
+    const cached = historicalCacheRef.current.get(targetTime);
+    if (cached && (cached.kriging.length > 0 || cached.sensors.length === 0)) {
+      resolvedHistorical = cached;
+    } else if (cached && cached.sensors.length > 0) {
+      const withGrid: HistoricalSnapshot = {
+        ...cached,
+        kriging: recomputeHistoricalKriging(cached.sensors, targetTime),
       };
-      setHistoricalDisplay(refreshed);
-      setInsufficientData(refreshed.insufficientData);
-      setTimelineLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setHistoricalDisplay(null);
-    setTimelineLoading(true);
-    setInsufficientData(false);
-    void (async () => {
-      const [dailyRes, sRes] = await Promise.all([
-        fetchDailySensorAqiAtRecordedTime(t),
-        fetchSensorReadingsAtRecordedTime(t),
-      ]);
-      if (cancelled || !mounted.current) return;
-      const dailySensors = toDailySensorPoints(dailyRes.data);
-      const sensorRows = dailySensors.length > 0 ? dailySensors : toSensorPoints(sRes.purpleAir, sRes.clarity);
-      const recomputed = recomputeHistoricalKriging(sensorRows, t);
-      // A single sensor datapoint is enough to consider the timestamp usable.
-      // Kriging may be missing for sparse historical slots, but the snapshot is still informative.
-      const isInsufficient = sensorRows.length === 0;
-      // When the slot is insufficient, blank the heatmap too instead of bleeding live kriging through.
-      const krigingRows = isInsufficient
-        ? []
-        : recomputed.length > 0
-          ? recomputed
-          : latestKrigingRef.current;
-      if (sRes.error) {
-        setError((prev) => prev ?? sRes.error ?? null);
-      }
-      const snapshot: HistoricalSnapshot = {
-        sensors: sensorRows,
-        kriging: krigingRows,
-        insufficientData: isInsufficient,
+      historicalCacheRef.current.set(targetTime, withGrid);
+      resolvedHistorical = withGrid;
+    } else {
+      const missing: HistoricalSnapshot = {
+        recordedTime: targetTime,
+        sensors: [],
+        kriging: [],
+        insufficientData: true,
       };
-      if (isInsufficient) {
-        setHistoricalDisplay(snapshot);
-        setInsufficientData(true);
-        setTimelineLoading(false);
-        return;
-      }
-      historicalCacheRef.current.set(t, snapshot);
-      setHistoricalDisplay(snapshot);
-      setInsufficientData(false);
-      setTimelineLoading(false);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [recomputeHistoricalKriging, timelineIndex, timelineTimesAsc]);
+      historicalCacheRef.current.set(targetTime, missing);
+      resolvedHistorical = missing;
+    }
+  }
+  const timelineLoading = false;
+  const insufficientData = resolvedHistorical?.insufficientData ?? false;
 
   // Public API: swap live poll state vs historical snapshot here so screens stay dumb.
-  const displaySensors = viewingLive ? sensors : (historicalDisplay?.sensors ?? []);
-  const displayKriging = viewingLive ? kriging : (historicalDisplay?.kriging ?? []);
+  // Past times with no snapshot yet expose empty arrays; the shell keeps the previous
+  // painted map until this snapshot exists and the load splash is fully up.
+  const displaySensors = viewingLive ? sensors : (resolvedHistorical?.sensors ?? []);
+  const displayKriging = viewingLive ? kriging : (resolvedHistorical?.kriging ?? []);
   /** Mean AQI at the live-end sensor set (panel headline when viewing live). */
   const liveAverageAqi = useMemo(() => {
     if (sensors.length === 0) return null;
@@ -529,8 +557,11 @@ export function useSsfAirQuality(): SsfAirQualityState & { refresh: () => Promis
     viewingLive,
     timelineLoading,
     insufficientData,
+    loadSources,
     liveAverageAqi,
     averageAqiTimeseries,
     refresh: loadSensors,
+    ingestSensorReadings,
+    ingestDailySnapshots,
   };
 }

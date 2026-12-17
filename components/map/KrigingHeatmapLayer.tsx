@@ -4,8 +4,11 @@
  * Good is left transparent. Isolines stay on the kriging lattice. Outside each fill, a
  * one-cell taper loses opacity in steps. The strips sit past the edge, so they do not
  * stack on the fill.
+ * When `morphTransitions` is set, a time change slides the field along where the pattern
+ * moved, then settles on the new hour. Paint transitions stay off so Mapbox does not
+ * dissolve that motion into a fade.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Mapbox from '@rnmapbox/maps';
 import { contours } from 'd3-contour';
 import type { Feature, FeatureCollection, MultiLineString, MultiPolygon, Position } from 'geojson';
@@ -22,6 +25,12 @@ import {
   rowsToPm25Grid2D,
   type Pm25Grid2D,
 } from '../../lib/map/projection/modeling/gridMath';
+import {
+  estimatePm25Shift,
+  maxAbsFieldDiff,
+  morphPm25Field,
+  resampleFieldValues,
+} from '../../lib/map/heatmapFieldMorph';
 import { resolveHeatmapGridRows } from '../../lib/map/recomputeKriging';
 import type { MapRegion } from '../../lib/map/mapRegionFromData';
 import type { SensorPoint } from '../../lib/map/sensorTypes';
@@ -41,6 +50,14 @@ const MERCATOR_MPP_AT_ZOOM_0 = 156543.03392;
 /** Inclusive zoom stops. Mapbox clamps outside this range. */
 const ZOOM_STOP_MIN = 6;
 const ZOOM_STOP_MAX = 22;
+/** How long a scrub step takes to slide into the next field. */
+const MORPH_MS = 340;
+/** Cap shape updates. Contours are cheap; the native bridge is not. */
+const MORPH_FRAME_MS = 32;
+/** Skip the slide when the new hour is already what is on screen. */
+const MORPH_EPSILON = 0.35;
+/** Mapbox paint transitions default to a fade. Geometry updates must not dissolve. */
+const NO_PAINT_TRANSITION = { duration: 0, delay: 0 };
 
 type BandProps = { sortKey: number; color: string; level: number };
 
@@ -62,9 +79,106 @@ type KrigingHeatmapLayerProps = {
   gridOverride?: CurrentKrigingRow[];
   /** Scales fill/line opacity for forecast uncertainty (default 1). */
   opacityScale?: number;
+  /** Slide the field between scrub times instead of swapping it. */
+  morphTransitions?: boolean;
   /** Prefix for Mapbox source/layer ids when multiple maps are mounted. */
   layerIdPrefix?: string;
 };
+
+function fieldSignature(grid: Pm25Grid2D | null): string {
+  if (grid == null) return 'empty';
+  let sum = 0;
+  let mix = 0;
+  const rows = grid.values.length;
+  const columns = grid.values[0]?.length ?? 0;
+  for (let y = 0; y < rows; y += 1) {
+    const row = grid.values[y];
+    for (let x = 0; x < columns; x += 1) {
+      const value = row?.[x] ?? 0;
+      sum += value;
+      mix = (mix + Math.round(value * 10) * (x + 1 + y * columns)) % 1000003;
+    }
+  }
+  return `${grid.time}|${rows}x${columns}|${sum.toFixed(2)}|${mix}`;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - (1 - t) ** 3;
+}
+
+/**
+ * Play the current field forward into `grid`. A new target interrupts from
+ * whatever is on screen, so a fast scrub keeps sliding instead of restarting
+ * from a stale hour.
+ */
+function useMorphedHeatmapGrid(grid: Pm25Grid2D | null, enabled: boolean): Pm25Grid2D | null {
+  const gridRef = useRef(grid);
+  gridRef.current = grid;
+  const shownRef = useRef<Pm25Grid2D | null>(grid);
+  const [shown, setShown] = useState<Pm25Grid2D | null>(grid);
+  const signature = useMemo(() => fieldSignature(grid), [grid]);
+
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const next = gridRef.current;
+    let raf = 0;
+    let cancelled = false;
+
+    const commit = (frame: Pm25Grid2D | null) => {
+      shownRef.current = frame;
+      setShown(frame);
+    };
+
+    const prev = shownRef.current;
+    if (next == null || prev == null) {
+      commit(next);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const fromValues = resampleFieldValues(prev, next.latAsc, next.lonAsc);
+    if (maxAbsFieldDiff(fromValues, next.values) < MORPH_EPSILON) {
+      commit(next);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const shift = estimatePm25Shift(fromValues, next.values);
+    const started = performance.now();
+    let lastPaint = 0;
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      const raw = Math.min(1, (now - started) / MORPH_MS);
+      if (raw < 1 && now - lastPaint < MORPH_FRAME_MS) {
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+      lastPaint = now;
+      if (raw >= 1) {
+        commit(next);
+        return;
+      }
+      commit({
+        latAsc: next.latAsc,
+        lonAsc: next.lonAsc,
+        time: next.time,
+        values: morphPm25Field(fromValues, next.values, shift, easeOutCubic(raw)),
+      });
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [enabled, signature]);
+
+  return enabled ? (shown ?? grid) : grid;
+}
 
 /** Mapbox fillSortKey: higher draws on top so worse PM2.5 bands stay visible. */
 function sortKeyForThreshold(level: number): number {
@@ -135,10 +249,10 @@ export function KrigingHeatmapLayer({
   sensors = [],
   gridOverride,
   opacityScale = 1,
+  morphTransitions = false,
   layerIdPrefix = 'kriging',
 }: KrigingHeatmapLayerProps) {
-  // Contour the kriging lattice directly (no subdivision), then project rings to lon/lat.
-  const binnedGeoJson = useMemo(() => {
+  const targetGrid = useMemo(() => {
     const gridRows =
       gridOverride != null && gridOverride.length > 0
         ? gridOverride
@@ -146,7 +260,14 @@ export function KrigingHeatmapLayer({
     const validRows = gridRows.filter(
       (r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude) && Number.isFinite(r.pm25),
     );
-    const grid = rowsToPm25Grid2D(validRows);
+    return rowsToPm25Grid2D(validRows);
+  }, [gridOverride, kriging, sensors]);
+
+  const displayGrid = useMorphedHeatmapGrid(targetGrid, morphTransitions);
+
+  // Contour the kriging lattice directly (no subdivision), then project rings to lon/lat.
+  const binnedGeoJson = useMemo(() => {
+    const grid = displayGrid;
     if (grid == null) {
       return { fills: EMPTY_FILLS, lines: EMPTY_LINES, bleedMeters: 0, bleedLat: 0 };
     }
@@ -197,7 +318,7 @@ export function KrigingHeatmapLayer({
       bleedMeters: meters * EDGE_BLEED_CELLS,
       bleedLat: lat,
     };
-  }, [gridOverride, kriging, layerIdPrefix, sensors]);
+  }, [displayGrid, layerIdPrefix]);
 
   const fillOpacity = 0.3 * opacityScale;
   const bleedMeters = binnedGeoJson.bleedMeters;
@@ -226,7 +347,9 @@ export function KrigingHeatmapLayer({
           style={{
             fillSortKey: ['get', 'sortKey'],
             fillColor: ['get', 'color'],
+            fillColorTransition: NO_PAINT_TRANSITION,
             fillOpacity,
+            fillOpacityTransition: NO_PAINT_TRANSITION,
             fillAntialias: true,
           }}
         />
@@ -243,7 +366,9 @@ export function KrigingHeatmapLayer({
                 style={{
                   lineSortKey: ['get', 'sortKey'],
                   lineColor: ['get', 'color'],
+                  lineColorTransition: NO_PAINT_TRANSITION,
                   lineOpacity: (1 - along) * fillOpacity,
+                  lineOpacityTransition: NO_PAINT_TRANSITION,
                   lineWidth: ['interpolate', ['exponential', 2], ['zoom'], ...stripWidthStops],
                   lineOffset: ['interpolate', ['exponential', 2], ['zoom'], ...offsetStops],
                   lineBlur: 0,

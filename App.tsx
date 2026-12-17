@@ -4,7 +4,7 @@
  */
 
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -15,6 +15,8 @@ import { AqiGraphScreen } from './components/graph/AqiGraphScreen';
 import { EducationHubScreen } from './components/education/EducationHubScreen';
 import { GlobalLanguageSwitch } from './components/shell/GlobalLanguageSwitch';
 import { InitialLoadSplash } from './components/shell/InitialLoadSplash';
+import { useMapLoadCover } from './components/shell/useMapLoadCover';
+import { type MapLoadSource } from './lib/shell/mapLoadActivity';
 import { ModelProjectionMap } from './components/map/projection/ModelProjectionMap';
 import { SsfAirQualityScreen } from './components/map/SsfAirQualityScreen';
 import { regionFromSensorData } from './lib/map/mapRegionFromData';
@@ -50,11 +52,57 @@ function AppContent() {
     averageAqiTimeseries,
     purpleAir,
     clarity,
+    loadSources,
+    ingestSensorReadings,
+    ingestDailySnapshots,
   } = useSsfAirQuality();
-  // Splash only on the map tab so graph/education stay usable while data loads.
-  const showMapLoadSplash = activeTab === 'map' && (loading || timelineLoading);
+  const [localLoadSources, setLocalLoadSources] = useState<MapLoadSource[]>([]);
+  const onLocalLoadSources = useCallback((sources: MapLoadSource[]) => {
+    setLocalLoadSources(sources);
+  }, []);
+  // Hold the painted map until the splash is opaque and the next snapshot is ready.
+  const liveMap = useMemo(
+    () => ({
+      sensors,
+      kriging,
+      purpleAir,
+      clarity,
+      loading,
+      error,
+      timelineTimesAsc,
+      timelineIndex,
+      viewingLive,
+      timelineLoading,
+      insufficientData,
+      averageAqiTimeseries,
+    }),
+    [
+      averageAqiTimeseries,
+      clarity,
+      error,
+      insufficientData,
+      kriging,
+      loading,
+      purpleAir,
+      sensors,
+      timelineIndex,
+      timelineLoading,
+      timelineTimesAsc,
+      viewingLive,
+    ],
+  );
+  const mapBusy = loading || timelineLoading || localLoadSources.length > 0 || loadSources.length > 0;
+  const { presented, splashVisible, loadCoverOpaque, onSplashFullyShown } = useMapLoadCover({
+    coverOnThisTab: activeTab === 'map',
+    busy: mapBusy,
+    live: liveMap,
+  });
+  const splashSources = localLoadSources.length > 0 ? localLoadSources : loadSources;
   const [modelProjectionOpen, setModelProjectionOpen] = useState(false);
-  const mapRegion = useMemo(() => regionFromSensorData(sensors, kriging), [sensors, kriging]);
+  const mapRegion = useMemo(
+    () => regionFromSensorData(presented.sensors, presented.kriging),
+    [presented.kriging, presented.sensors],
+  );
 
   // Full-screen projection map is map-tab UI; close it when leaving that context.
   useEffect(() => {
@@ -70,21 +118,25 @@ function AppContent() {
           pointerEvents={activeTab === 'map' ? 'auto' : 'none'}
         >
           <SsfAirQualityScreen
-            sensors={sensors}
-            kriging={kriging}
-            purpleAir={purpleAir}
-            clarity={clarity}
-            loading={loading}
-            error={error}
-            timelineTimesAsc={timelineTimesAsc}
-            timelineIndex={timelineIndex}
+            sensors={presented.sensors}
+            kriging={presented.kriging}
+            purpleAir={presented.purpleAir}
+            clarity={presented.clarity}
+            loading={presented.loading}
+            error={presented.error}
+            timelineTimesAsc={presented.timelineTimesAsc}
+            timelineIndex={presented.timelineIndex}
             onTimelineIndexChange={setTimelineIndex}
             onSelectRecordedTime={selectRecordedTime}
-            viewingLive={viewingLive}
-            timelineLoading={timelineLoading}
-            insufficientData={insufficientData}
-            averageAqiTimeseries={averageAqiTimeseries}
+            viewingLive={presented.viewingLive}
+            timelineLoading={presented.timelineLoading}
+            insufficientData={presented.insufficientData}
+            averageAqiTimeseries={presented.averageAqiTimeseries}
             modelProjectionOpen={modelProjectionOpen}
+            loadCoverOpaque={loadCoverOpaque}
+            onLocalLoadSources={onLocalLoadSources}
+            onIngestSensorReadings={ingestSensorReadings}
+            onIngestDailySnapshots={ingestDailySnapshots}
           />
         </View>
         <View
@@ -111,11 +163,11 @@ function AppContent() {
         <ModelProjectionMap
           visible={modelProjectionOpen}
           onClose={() => setModelProjectionOpen(false)}
-          mapKriging={kriging}
-          mapSensors={sensors}
+          mapKriging={presented.kriging}
+          mapSensors={presented.sensors}
           mapRegion={mapRegion}
-          timelineTimesAsc={timelineTimesAsc}
-          viewingLive={viewingLive}
+          timelineTimesAsc={presented.timelineTimesAsc}
+          viewingLive={presented.viewingLive}
         />
       ) : null}
       <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -152,7 +204,11 @@ function AppContent() {
           />
         </Pressable>
       </View>
-      <InitialLoadSplash visible={showMapLoadSplash} />
+      <InitialLoadSplash
+        visible={splashVisible}
+        sources={splashSources}
+        onFullyShown={onSplashFullyShown}
+      />
     </View>
   );
 }
