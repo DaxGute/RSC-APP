@@ -23,6 +23,7 @@
     },
     "android": {
       "package": "com.rscapp.metric",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/rise-south-city-logo.png",
         "backgroundColor": "#ffffff"
@@ -35,7 +36,14 @@
     },
     "plugins": [
       "expo-dev-client",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#0f172a",
+          "defaultChannel": "air-quality"
+        }
+      ],
       [
         "expo-splash-screen",
         {

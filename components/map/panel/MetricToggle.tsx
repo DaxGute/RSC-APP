@@ -3,6 +3,8 @@
  * Display only — parent owns metric state; no refetch.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+
+import { useAppLanguage } from '../../../contexts/LanguageProvider';
 import {
   LayoutChangeEvent,
   Pressable,
@@ -35,6 +37,11 @@ type MetricToggleProps = {
   compact?: boolean;
 };
 
+const METRIC_A11Y = {
+  en: { pm25: 'PM2.5', aqi: 'AQI' },
+  es: { pm25: 'PM2.5', aqi: 'ICA' },
+} as const;
+
 type MetricFadeProps = {
   /** Changes when metric or displayed values update — triggers a short crossfade. */
   contentKey: string;
@@ -44,6 +51,8 @@ type MetricFadeProps = {
 
 /** Two-segment control with sliding thumb; parent owns metric state (display only). */
 export function MetricToggle({ metric, onMetricChange, compact = false }: MetricToggleProps) {
+  const { language } = useAppLanguage();
+  const metricCopy = METRIC_A11Y[language];
   const [trackWidth, setTrackWidth] = useState(0);
   const segmentWidth = trackWidth > 0 ? (trackWidth - 4) / 2 : 0;
   const activeIndex = useSharedValue(metric === 'pm25' ? 0 : 1);
@@ -82,10 +91,10 @@ export function MetricToggle({ metric, onMetricChange, compact = false }: Metric
         style={[styles.segment, compact && styles.segmentCompact]}
         accessibilityRole="tab"
         accessibilityState={{ selected: metric === 'pm25' }}
-        accessibilityLabel="PM2.5"
+        accessibilityLabel={metricCopy.pm25}
       >
         <Text style={[styles.label, compact && styles.labelCompact, metric === 'pm25' && styles.labelActive]}>
-          PM2.5
+          {metricCopy.pm25}
         </Text>
       </Pressable>
       <Pressable
@@ -93,10 +102,10 @@ export function MetricToggle({ metric, onMetricChange, compact = false }: Metric
         style={[styles.segment, compact && styles.segmentCompact]}
         accessibilityRole="tab"
         accessibilityState={{ selected: metric === 'aqi' }}
-        accessibilityLabel="AQI"
+        accessibilityLabel={metricCopy.aqi}
       >
         <Text style={[styles.label, compact && styles.labelCompact, metric === 'aqi' && styles.labelActive]}>
-          AQI
+          {metricCopy.aqi}
         </Text>
       </Pressable>
     </View>

@@ -54,6 +54,13 @@ export type MapScreenContent = {
   noDailyReadingSubtitle: string;
   connectionAlertTitle: string;
   connectionAlertReminderBody: string;
+  reminderPermissionTitle: string;
+  reminderPermissionBody: string;
+  reminderPermissionSettings: string;
+  reminderLocalOnlyTitle: string;
+  reminderLocalOnlyBody: string;
+  reminderServerDeleteTitle: string;
+  reminderServerDeleteBody: string;
   alertLocationBanner: string;
   cancelAlertLocationSelection: string;
   mapAlertButton: string;
@@ -115,6 +122,15 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     noDailyReadingSubtitle: 'No reading available for this day.',
     connectionAlertTitle: 'Check your connection',
     connectionAlertReminderBody: 'We could not save your reminder. Check your connection.',
+    reminderPermissionTitle: 'Notifications are off',
+    reminderPermissionBody: 'Allow notifications to save an air quality reminder for this spot.',
+    reminderPermissionSettings: 'Open settings',
+    reminderLocalOnlyTitle: 'Reminder saved on this device',
+    reminderLocalOnlyBody:
+      'You will be notified while Rise AQI is open. Background alerts are not available on this install yet.',
+    reminderServerDeleteTitle: 'Reminder cleared on this device',
+    reminderServerDeleteBody:
+      'The saved alert was removed from this phone, but it could not be removed from the server. It may still notify you until you are online.',
     alertLocationBanner: 'Click on a location to set an alert',
     cancelAlertLocationSelection: 'Cancel alert location selection',
     mapAlertButton: 'Alert',
@@ -182,6 +198,15 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     noDailyReadingSubtitle: 'No hay lectura disponible para este día.',
     connectionAlertTitle: 'Revisa tu conexión',
     connectionAlertReminderBody: 'No pudimos guardar tu recordatorio. Revisa tu conexión.',
+    reminderPermissionTitle: 'Las notificaciones están desactivadas',
+    reminderPermissionBody: 'Permite las notificaciones para guardar un recordatorio de calidad del aire en este punto.',
+    reminderPermissionSettings: 'Abrir ajustes',
+    reminderLocalOnlyTitle: 'Recordatorio guardado en este dispositivo',
+    reminderLocalOnlyBody:
+      'Te avisaremos mientras Rise AQI esté abierto. Las alertas en segundo plano aún no están disponibles en esta instalación.',
+    reminderServerDeleteTitle: 'Recordatorio borrado en este dispositivo',
+    reminderServerDeleteBody:
+      'La alerta se quitó de este teléfono, pero no se pudo quitar del servidor. Puede seguir avisándote hasta que tengas conexión.',
     alertLocationBanner: 'Toca un lugar en el mapa para configurar una alerta',
     cancelAlertLocationSelection: 'Cancelar selección de ubicación de alerta',
     mapAlertButton: 'Alerta',

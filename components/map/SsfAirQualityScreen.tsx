@@ -11,6 +11,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Linking,
   StyleSheet,
   Text,
   View,
@@ -28,6 +29,12 @@ import {
 import { sourcesInOrder, type MapLoadSource } from '../../lib/shell/mapLoadActivity';
 import { pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
 import { useAirQualityReminder } from '../../hooks/useAirQualityReminder';
+import type { AqiNotificationOpen } from '../../hooks/useAqiNotificationOpen';
+import {
+  ReminderLocalOnlyError,
+  ReminderPermissionDeniedError,
+  ReminderServerDeleteError,
+} from '../../lib/shell/reminderDelivery';
 import { regionFromSensorData } from '../../lib/map/mapRegionFromData';
 import {
   buildDaySensorCatalog,
@@ -250,6 +257,8 @@ export type SsfAirQualityScreenProps = {
   onIngestSensorReadings: (purpleAir: PurpleAirRow[], clarity: ClarityRow[]) => void;
   /** Cache every daily_sensor_aqi stamp from a month fetch for local scrubbing. */
   onIngestDailySnapshots: (rows: DailySensorAqiRow[]) => void;
+  /** Set when the user taps an air-quality notification, including a cold start. */
+  notificationOpen?: AqiNotificationOpen | null;
 };
 
 type ReadyDayLoad = {
@@ -287,6 +296,7 @@ export function SsfAirQualityScreen({
   onLocalLoadSources,
   onIngestSensorReadings,
   onIngestDailySnapshots,
+  notificationOpen = null,
 }: SsfAirQualityScreenProps) {
   const { language } = useAppLanguage();
   const content = mapScreenContent[language];
@@ -546,6 +556,33 @@ export function SsfAirQualityScreen({
     setIsSelectingAlertLocation(false);
   }, []);
 
+  const reportReminderError = useCallback(
+    (error: unknown) => {
+      if (error instanceof ReminderPermissionDeniedError) {
+        Alert.alert(content.reminderPermissionTitle, content.reminderPermissionBody, [
+          {
+            text: content.reminderPermissionSettings,
+            onPress: () => {
+              void Linking.openSettings();
+            },
+          },
+          { text: content.panelDismissA11y, style: 'cancel' },
+        ]);
+        return;
+      }
+      if (error instanceof ReminderLocalOnlyError) {
+        Alert.alert(content.reminderLocalOnlyTitle, content.reminderLocalOnlyBody);
+        return;
+      }
+      if (error instanceof ReminderServerDeleteError) {
+        Alert.alert(content.reminderServerDeleteTitle, content.reminderServerDeleteBody);
+        return;
+      }
+      Alert.alert(content.connectionAlertTitle, content.connectionAlertReminderBody);
+    },
+    [content],
+  );
+
   /** Alert: focus saved pin, current selection, or enter map-pick mode for a new pin. */
   const focusNotificationLocation = useCallback(() => {
     if (reminder != null) {
@@ -570,6 +607,18 @@ export function SsfAirQualityScreen({
     pendingOpenReminderRef.current = false;
     openNotificationSettings();
   }, [openNotificationSettings, selected]);
+
+  useEffect(() => {
+    if (notificationOpen == null) return;
+    const { lat, lon } = notificationOpen;
+    const focus = () => {
+      mapRef.current?.focusCoordinate(lat, lon);
+      selectNotificationCoordinate(lat, lon);
+    };
+    focus();
+    const retry = setTimeout(focus, 700);
+    return () => clearTimeout(retry);
+  }, [notificationOpen, selectNotificationCoordinate]);
 
   /** Keep the callout off the map controls and off the timeline. */
   const selectedCalloutPlacement = useMemo<'above' | 'below'>(() => {
@@ -1258,8 +1307,8 @@ export function SsfAirQualityScreen({
                       if (selected == null) return;
                       try {
                         await setReminder(selected.lat, selected.lon, categoryIndex, cooldownMinutes);
-                      } catch {
-                        Alert.alert(content.connectionAlertTitle, content.connectionAlertReminderBody);
+                      } catch (error) {
+                        reportReminderError(error);
                       }
                     }}
                     onReminderCooldownChange={async (cooldownMinutes) => {
@@ -1271,11 +1320,15 @@ export function SsfAirQualityScreen({
                           reminder.categoryIndex,
                           cooldownMinutes,
                         );
-                      } catch {
-                        Alert.alert(content.connectionAlertTitle, content.connectionAlertReminderBody);
+                      } catch (error) {
+                        reportReminderError(error);
                       }
                     }}
-                    onReminderClear={clearReminder}
+                    onReminderClear={() => {
+                      void clearReminder().catch((error) => {
+                        reportReminderError(error);
+                      });
+                    }}
                     savedReminderCategoryIndex={reminder?.categoryIndex ?? null}
                     savedReminderCooldownMinutes={reminder?.cooldownMinutes ?? null}
                     openReminderModalSignal={openReminderModalSignal}

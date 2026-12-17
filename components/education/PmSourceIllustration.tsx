@@ -6,7 +6,10 @@
  * then thins out inside this frame so it dies before the paragraphs above.
  */
 import { useEffect } from 'react';
-import { AccessibilityInfo, Image, StyleSheet, View } from 'react-native';
+
+import { useAppLanguage } from '../../contexts/LanguageProvider';
+import { pmSourceIllustrationA11y } from '../../lib/education/educationContent';
+import { AccessibilityInfo, Image, StyleSheet, View, type ImageStyle } from 'react-native';
 import Animated, {
   useAnimatedProps,
   useFrameCallback,
@@ -228,14 +231,14 @@ function puffFrame(
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
-function frameStyle(left: number, top: number, width: number, height: number) {
+function frameStyle(left: number, top: number, width: number, height: number): ImageStyle {
   return {
-    position: 'absolute' as const,
+    position: 'absolute',
     left: `${(left / STAGE_W) * 100}%`,
     top: `${(top / STAGE_H) * 100}%`,
     width: `${(width / STAGE_W) * 100}%`,
     height: `${(height / STAGE_H) * 100}%`,
-  };
+  } as ImageStyle;
 }
 
 function SmokePuff({
@@ -322,12 +325,14 @@ export function PmSourceIllustration() {
     clock.value += dt / 1000;
   });
 
+  const { language } = useAppLanguage();
+
   return (
     <View
       style={styles.wrap}
       pointerEvents="none"
       accessibilityRole="image"
-      accessibilityLabel="A factory, a Toyota Celica, and a wildfire. Smoke rises from each, gathers into a cloud, and fades."
+      accessibilityLabel={pmSourceIllustrationA11y[language]}
     >
       <Image source={require('../../assets/education/pm-factory.png')} style={frameStyle(FACTORY.left, FACTORY.top, FACTORY.width, FACTORY.height)} resizeMode="contain" />
       <Image source={require('../../assets/education/pm-celica.png')} style={frameStyle(CELICA.left, CELICA.top, CELICA.width, CELICA.height)} resizeMode="contain" />

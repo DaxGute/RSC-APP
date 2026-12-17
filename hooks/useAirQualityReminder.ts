@@ -11,15 +11,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { useAppLanguage } from '../contexts/LanguageProvider';
 import { aqiMeetsReminderThreshold, pm25ToAqi, reminderBandToAqiThreshold } from '../lib/shell/airQualityBreakpoints';
 import { computeSsfSelection } from '../components/map/panel/AqiPanel';
 import type { CurrentKrigingRow, Database } from '../lib/shell/supabase';
 import { ensureAnonymousSession } from '../lib/shell/supabase';
 import { supabase } from '../lib/shell/supabase';
 import type { SensorPoint } from '../lib/map/sensorTypes';
+import {
+  AIR_QUALITY_CHANNEL_ID,
+  REMINDER_NOTIFICATION_KIND,
+  REMINDER_STORAGE_KEY,
+  ReminderLocalOnlyError,
+  ReminderPermissionDeniedError,
+  ReminderServerDeleteError,
+  isAndroidFirebasePushUnavailable,
+  reminderNotificationCopy,
+} from '../lib/shell/reminderDelivery';
 
 /** AsyncStorage key for the on-device reminder (survives app restarts). */
-const STORAGE_KEY = '@rsc_air_quality_reminder_v1';
+const STORAGE_KEY = REMINDER_STORAGE_KEY;
 
 type UserNotificationSettingsTable =
   Database['public']['Tables']['user_notification_settings'];
@@ -91,11 +102,15 @@ function coordsMatch(
   return Math.abs(a.lat - b.lat) < eps && Math.abs(a.lon - b.lon) < eps;
 }
 
-/** Required on Android 8+ before scheduling notifications with a channel id. */
-async function ensureAndroidChannel() {
+/**
+ * Required on Android 8+ before scheduling notifications with a channel id.
+ * Calling again with the same id updates the name when the app language changes.
+ * iOS has no channels and returns immediately.
+ */
+async function ensureAndroidChannel(language: 'en' | 'es') {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync('air-quality', {
-    name: 'Air quality alerts',
+  await Notifications.setNotificationChannelAsync(AIR_QUALITY_CHANNEL_ID, {
+    name: reminderNotificationCopy[language].channelName,
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250],
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
@@ -108,6 +123,19 @@ async function requestNotifyPermission(): Promise<boolean> {
   if (existing === 'granted') return true;
   const { status } = await Notifications.requestPermissionsAsync();
   return status === 'granted';
+}
+
+/** Last saved pin, used when a notification tap has no coordinate payload. */
+export async function readStoredReminderCoordinate(): Promise<{ lat: number; lon: number } | null> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AirQualityReminder>;
+    if (typeof parsed.lat !== 'number' || typeof parsed.lon !== 'number') return null;
+    return { lat: parsed.lat, lon: parsed.lon };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -155,6 +183,7 @@ async function writeAlertToSupabase(
   };
 
   await upsertUserNotificationSettings(payload);
+  console.log('[aqi-reminder] Expo push token registered and saved');
 }
 
 /**
@@ -169,6 +198,7 @@ export function useAirQualityReminder(
   kriging: CurrentKrigingRow[],
   viewingLive: boolean,
 ) {
+  const { language } = useAppLanguage();
   const [reminder, setReminderState] = useState<AirQualityReminder | null>(null);
   /** Gate threshold logic until AsyncStorage hydration finishes. */
   const loadedRef = useRef(false);
@@ -176,8 +206,8 @@ export function useAirQualityReminder(
   const thresholdCrossRef = useRef<{ key: string; wasAbove: boolean } | null>(null);
 
   useEffect(() => {
-    void ensureAndroidChannel();
-  }, []);
+    void ensureAndroidChannel(language);
+  }, [language]);
 
   // Hydrate reminder from device storage on mount.
   useEffect(() => {
@@ -241,7 +271,7 @@ export function useAirQualityReminder(
       }
 
       const ok = await requestNotifyPermission();
-      if (!ok) return;
+      if (!ok) throw new ReminderPermissionDeniedError();
 
       setReminderState((prev) => {
         // Keep cooldown timestamp when only re-saving the same spot + band.
@@ -264,12 +294,13 @@ export function useAirQualityReminder(
       try {
         await writeAlertToSupabase(lat, lon, categoryIndex, Math.round(cooldownMinutes));
       } catch (e) {
-        // Android cannot mint an Expo push token until FCM credentials exist.
-        // Keep the on-device reminder so local notifications still work.
-        // iOS still rolls back, matching the previous server-push requirement.
-        if (Platform.OS === 'android') {
+        // Shared rule: a failed Supabase write rolls the reminder back on both
+        // platforms so the bell does not claim a server alert that was not saved.
+        // Android-only exception: missing Firebase cannot mint an Expo token yet.
+        // The on-device reminder still works while this process is running.
+        if (Platform.OS === 'android' && isAndroidFirebasePushUnavailable(e)) {
           console.error('Remote push registration failed; local reminder kept', e);
-          return;
+          throw new ReminderLocalOnlyError();
         }
         console.error('SAVE FAILED:', e);
         setReminderState(null);
@@ -290,8 +321,9 @@ export function useAirQualityReminder(
       const { data: sessionData } = await supabase.auth.getSession();
       const uid = sessionData.session?.user?.id;
       if (uid) await deleteUserNotificationSettings(uid);
-    } catch {
-      /* ignore */
+    } catch (e) {
+      console.error('Failed to delete user_notification_settings', e);
+      throw new ReminderServerDeleteError();
     }
   }, [persist]);
 
@@ -319,13 +351,19 @@ export function useAirQualityReminder(
       if (!withinCooldown) {
         void (async () => {
           try {
+            const copy = reminderNotificationCopy[language];
             await Notifications.scheduleNotificationAsync({
               content: {
-                title: 'Air quality alert',
-                body: 'The estimated AQI at your saved map spot reached your reminder threshold.',
+                title: copy.title,
+                body: copy.body,
                 sound: true,
+                data: {
+                  kind: REMINDER_NOTIFICATION_KIND,
+                  lat: String(reminder.lat),
+                  lon: String(reminder.lon),
+                },
                 ...(Platform.OS === 'android'
-                  ? { android: { channelId: 'air-quality' } }
+                  ? { android: { channelId: AIR_QUALITY_CHANNEL_ID } }
                   : {}),
               },
               trigger: null,
@@ -344,7 +382,7 @@ export function useAirQualityReminder(
     }
 
     thresholdCrossRef.current = { key, wasAbove: above };
-  }, [reminder, sensors, kriging, viewingLive, persist]);
+  }, [reminder, sensors, kriging, viewingLive, persist, language]);
 
   /** Whether the given map coordinate is the active reminder pin (UI highlight). */
   const isReminderForCoordinate = useCallback(

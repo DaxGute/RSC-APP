@@ -29,11 +29,39 @@ export function minutesAheadForStep(stepIndex: number): number {
   return hoursAheadForStep(stepIndex) * 60;
 }
 
-/** Panel/header title for the active projection horizon. */
-export function formatProjectionHeader(minutesAhead: number): string {
-  if (minutesAhead <= 0) return 'Projection: Now';
+/** Panel/header title for the active projection horizon. Defaults to English for older callers. */
+export function formatProjectionHeader(minutesAhead: number, language: AppLanguage = 'en'): string {
   const hours = Math.round(minutesAhead / 60);
+  if (language === 'es') {
+    if (minutesAhead <= 0) return 'Proyección: ahora';
+    return `Proyección: +${hours}h`;
+  }
+  if (minutesAhead <= 0) return 'Projection: Now';
   return `Projection: +${hours}h`;
+}
+
+/** Slider tick. Hour offsets stay numeric; only the current step is translated. */
+export function projectionMajorLabel(index: number, language: AppLanguage): string {
+  if (index === 0) return language === 'es' ? 'Ahora' : 'Now';
+  return PROJECTION_MAJOR_LABELS[index] ?? '';
+}
+
+/** Progress strings emitted in English by the projection loader, shown in the active language. */
+const PROJECTION_STATUS_ES: Record<string, string> = {
+  'Preparing projection…': 'Preparando la proyección…',
+  'Preparing current map…': 'Preparando el mapa actual…',
+  'Loading forecast wind…': 'Cargando el viento pronosticado…',
+  'Using cached analog library…': 'Usando la biblioteca de análogos guardada…',
+  'Building analog library…': 'Construyendo la biblioteca de análogos…',
+  'Loading recent sensor history…': 'Cargando el historial reciente de sensores…',
+  'Finding similar past patterns…': 'Buscando patrones parecidos del pasado…',
+  'Generating forecast frames…': 'Generando los fotogramas del pronóstico…',
+  'Rendering projection…': 'Dibujando la proyección…',
+};
+
+export function translateProjectionStatus(message: string, language: AppLanguage): string {
+  if (language === 'en') return message;
+  return PROJECTION_STATUS_ES[message] ?? message;
 }
 
 /** Compact tick label for the projection time slider. */
@@ -54,6 +82,14 @@ export type ModelProjectionContent = {
   helpMatchesLoading: string;
   helpCloseA11y: string;
   helpBtnA11y: string;
+  closeA11y: string;
+  previousHourA11y: string;
+  nextHourA11y: string;
+  heatmapUnavailable: string;
+  windUnavailable: string;
+  windUnavailableDetail: (message: string) => string;
+  limitedAnalog: (percent: number) => string;
+  matchSummary: (topK: number, library: number, avgDistance: string | null, usedWeakFallback: boolean) => string;
   localeTag: string;
   matchLibraryLine: (count: number, belowMin: boolean, min: number) => string;
   matchTopKLine: (topK: number, meanDist: string | null, bestDist: string | null) => string;
@@ -84,6 +120,19 @@ export const modelProjectionContent: Record<AppLanguage, ModelProjectionContent>
     helpMatchesLoading: 'Loads after the library is ready.',
     helpCloseA11y: 'Close help',
     helpBtnA11y: 'How this forecast works',
+    closeA11y: 'Close model projection',
+    previousHourA11y: 'Previous hour',
+    nextHourA11y: 'Next hour',
+    heatmapUnavailable: 'Current heatmap unavailable.',
+    windUnavailable: 'Wind correction unavailable. Analog projection only.',
+    windUnavailableDetail: (message) => `Wind correction unavailable: ${message}`,
+    limitedAnalog: (percent) => `Limited analog match — blending with recent trend (${percent}%).`,
+    matchSummary: (topK, library, avgDistance, usedWeakFallback) => {
+      let line = `${topK} matches from ${library} library samples`;
+      if (avgDistance != null) line += ` · avg distance ${avgDistance}`;
+      if (usedWeakFallback) line += ' · includes recent-trend blend';
+      return line;
+    },
     localeTag: 'en-US',
     matchLibraryLine: (count, belowMin, min) =>
       `Library: ${count} anchor samples${belowMin ? ` (below ${min} recommended minimum)` : ''}`,
@@ -120,6 +169,20 @@ export const modelProjectionContent: Record<AppLanguage, ModelProjectionContent>
     helpMatchesLoading: 'Se carga cuando la biblioteca esté lista.',
     helpCloseA11y: 'Cerrar ayuda',
     helpBtnA11y: 'Cómo funciona este pronóstico',
+    closeA11y: 'Cerrar la proyección del modelo',
+    previousHourA11y: 'Hora anterior',
+    nextHourA11y: 'Hora siguiente',
+    heatmapUnavailable: 'El mapa de calor actual no está disponible.',
+    windUnavailable: 'La corrección por viento no está disponible. Solo proyección por análogos.',
+    windUnavailableDetail: (message) => `La corrección por viento no está disponible: ${message}`,
+    limitedAnalog: (percent) =>
+      `Coincidencia limitada con análogos: se mezcla con la tendencia reciente (${percent}%).`,
+    matchSummary: (topK, library, avgDistance, usedWeakFallback) => {
+      let line = `${topK} coincidencias de ${library} muestras de la biblioteca`;
+      if (avgDistance != null) line += ` · distancia media ${avgDistance}`;
+      if (usedWeakFallback) line += ' · incluye mezcla con la tendencia reciente';
+      return line;
+    },
     localeTag: 'es-US',
     matchLibraryLine: (count, belowMin, min) =>
       `Biblioteca: ${count} muestras ancla${belowMin ? ` (por debajo del mínimo recomendado de ${min})` : ''}`,

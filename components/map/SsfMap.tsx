@@ -36,7 +36,8 @@ const SsfMapExpoGoFallback = forwardRef<SsfMapHandle, SsfMapProps>(function SsfM
       <Text style={fallbackStyles.body}>
         @rnmapbox/maps does not run in Expo Go. From the project root, run:{'\n\n'}
         npx expo prebuild{'\n'}
-        npx expo run:ios
+        npx expo run:ios{'\n'}
+        npx expo run:android
       </Text>
     </View>
   );

@@ -39,6 +39,8 @@ export type AqiGraphCopy = {
   past30Days: string;
   past30Blurb: string;
   past30MostSimilar: (month: string, year: number) => string;
+  pastYear: string;
+  pastYearBlurb: string;
   yearWinterTypical: string;
   yearSummerUnusual: string;
   yearSummerUnusualIn: (year: number) => string;
@@ -175,6 +177,8 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     past30Days: 'Past 30 Days',
     past30Blurb: 'Daily average AQI for the past 30 days.',
     past30MostSimilar: (month, year) => `The past 30 days are most similar to ${month} ${year}.`,
+    pastYear: 'Past Year',
+    pastYearBlurb: 'Monthly average AQI for the past 365 days.',
     yearWinterTypical: 'Air quality is typically worse during winter months.',
     yearSummerUnusual: 'Unusually, air quality is worse during the summer this past year.',
     yearSummerUnusualIn: (year) => `Unusually, air quality was worse during the summer in ${year}.`,
@@ -260,6 +264,8 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     past30Days: 'Últimos 30 días',
     past30Blurb: 'AQI diario promedio de los últimos 30 días.',
     past30MostSimilar: (month, year) => `Los últimos 30 días se parecen más a ${month} de ${year}.`,
+    pastYear: 'Último año',
+    pastYearBlurb: 'AQI mensual promedio de los últimos 365 días.',
     yearWinterTypical: 'La calidad del aire suele ser peor en los meses de invierno.',
     yearSummerUnusual: 'Inusualmente, la calidad del aire es peor en verano este último año.',
     yearSummerUnusualIn: (year) => `Inusualmente, la calidad del aire fue peor en el verano de ${year}.`,

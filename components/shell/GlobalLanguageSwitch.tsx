@@ -89,8 +89,16 @@ function LanguagePill() {
         onPress={toggleLanguage}
         style={({ pressed }) => [styles.track, pressed && styles.trackPressed]}
         accessibilityRole="button"
-        accessibilityLabel={`${appLanguageToggleLabels[language]}. Tap to switch language.`}
-        accessibilityHint="Switches between English and Español"
+        accessibilityLabel={
+          language === 'es'
+            ? `${appLanguageToggleLabels[language]}. Toca para cambiar el idioma.`
+            : `${appLanguageToggleLabels[language]}. Tap to switch language.`
+        }
+        accessibilityHint={
+          language === 'es'
+            ? 'Cambia entre English y Español'
+            : 'Switches between English and Español'
+        }
       >
         <View style={styles.row}>
           <Animated.View style={[styles.thumb, thumbStyle]} pointerEvents="none" />

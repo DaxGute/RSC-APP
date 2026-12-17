@@ -160,13 +160,69 @@ function nestSlot(
 
 /** Month-view selection that plots the trailing 30 local days instead of a calendar month. */
 const PAST_30_DAYS = 'past-30';
+/** Year-view selection that plots the trailing 365 local days instead of the current calendar year. */
+const PAST_YEAR = 'past-year';
 
-function past30DayKeys(now = new Date()): string[] {
+function trailingDayKeys(dayCount: number, now = new Date()): string[] {
   const keys: string[] = [];
-  for (let offset = 29; offset >= 0; offset -= 1) {
+  for (let offset = dayCount - 1; offset >= 0; offset -= 1) {
     keys.push(dateKeyLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset)));
   }
   return keys;
+}
+
+/** Monthly means for the trailing 365 local days. Partial months stay in the series so the span is a full year. */
+function pastYearMonthSeries(days: DailyAqi[], now = new Date()): SeriesPoint[] {
+  const byDay = new Map(days.map((day) => [day.dayKey, day]));
+  const groups: { key: string; aqi: number[]; pm25: number[] }[] = [];
+  const indexByMonth = new Map<string, number>();
+  for (const dayKey of trailingDayKeys(365, now)) {
+    const monthKey = dayKey.slice(0, 7);
+    let index = indexByMonth.get(monthKey);
+    if (index == null) {
+      index = groups.length;
+      indexByMonth.set(monthKey, index);
+      groups.push({ key: monthKey, aqi: [], pm25: [] });
+    }
+    const group = groups[index];
+    const day = byDay.get(dayKey);
+    if (!group || !day) continue;
+    group.aqi.push(day.aqi);
+    if (day.pm25 != null) group.pm25.push(day.pm25);
+  }
+  return groups.map((group) => ({
+    key: group.key,
+    aqi: average(group.aqi),
+    pm25: average(group.pm25),
+  }));
+}
+
+function pastYearAxisLabels(points: SeriesPoint[], monthLabels: readonly string[]): AxisLabel[] {
+  const last = points.length - 1;
+  if (last < 0) return [];
+  const chosen: number[] = [];
+  for (let index = 0; index <= last; index += 3) chosen.push(index);
+  if (chosen[chosen.length - 1] !== last) chosen.push(last);
+  const counts = new Map<number, number>();
+  for (const index of chosen) {
+    const monthIndex = Number(points[index]?.key.slice(5, 7)) - 1;
+    counts.set(monthIndex, (counts.get(monthIndex) ?? 0) + 1);
+  }
+  return chosen.flatMap((index) => {
+    const point = points[index];
+    if (!point) return [];
+    const monthIndex = Number(point.key.slice(5, 7)) - 1;
+    const name = monthLabels[monthIndex] ?? point.key;
+    const duplicated = (counts.get(monthIndex) ?? 0) > 1;
+    return [
+      {
+        key: point.key,
+        position: linePosition(index, points.length),
+        text: duplicated ? `${name} ’${point.key.slice(2, 4)}` : name,
+        wide: duplicated,
+      },
+    ];
+  });
 }
 
 function completeMonthKeys(keys: readonly string[], year: number, currentMonthKey: string): string[] {
@@ -778,7 +834,7 @@ export function AqiGraphScreen({
   const [morph, setMorph] = useState<{ from: number; to: number } | null>(null);
   const [monthKey, setMonthKey] = useState(PAST_30_DAYS);
   const [monthViewYear, setMonthViewYear] = useState(() => new Date().getFullYear());
-  const [yearView, setYearView] = useState(() => new Date().getFullYear());
+  const [yearView, setYearView] = useState<number | typeof PAST_YEAR>(PAST_YEAR);
   const [openSelect, setOpenSelect] = useState<null | 'month' | 'monthYear' | 'chartYear'>(null);
   const [segmentWidth, setSegmentWidth] = useState(0);
   const [plotWidth, setPlotWidth] = useState(0);
@@ -858,7 +914,11 @@ export function AqiGraphScreen({
 
   useEffect(() => {
     if (availableYears.length === 0) return;
-    if (!availableYears.includes(yearView)) setYearView(availableYears[availableYears.length - 1] ?? yearView);
+    if (typeof yearView === 'number' && !availableYears.includes(yearView)) {
+      const currentYear = new Date().getFullYear();
+      const completeYears = availableYears.filter((year) => year !== currentYear);
+      setYearView(completeYears[completeYears.length - 1] ?? PAST_YEAR);
+    }
     if (!availableYears.includes(monthViewYear)) {
       setMonthViewYear(availableYears[availableYears.length - 1] ?? monthViewYear);
     }
@@ -866,7 +926,7 @@ export function AqiGraphScreen({
 
   const monthSeries = useMemo<SeriesPoint[]>(() => {
     const byDay = new Map(dailyHistory.map((day) => [day.dayKey, day]));
-    const dayKeys = monthKey === PAST_30_DAYS ? past30DayKeys() : enumerateDaysInMonth(monthKey);
+    const dayKeys = monthKey === PAST_30_DAYS ? trailingDayKeys(30) : enumerateDaysInMonth(monthKey);
     return dayKeys.map((dayKey) => {
       const day = byDay.get(dayKey);
       return {
@@ -878,6 +938,7 @@ export function AqiGraphScreen({
   }, [dailyHistory, monthKey]);
 
   const yearSeries = useMemo<SeriesPoint[]>(() => {
+    if (yearView === PAST_YEAR) return pastYearMonthSeries(dailyHistory);
     const now = new Date();
     const lastMonth = yearView === now.getFullYear() ? now.getMonth() : 11;
     const points: SeriesPoint[] = [];
@@ -940,7 +1001,7 @@ export function AqiGraphScreen({
           selectedMonth ? (copy.monthLabels[selectedMonth.monthIndex] ?? '') : '',
           selectedMonth?.year ?? monthViewYear,
         ),
-    copy.yearlySectionSub(yearView),
+    yearView === PAST_YEAR ? copy.pastYearBlurb : copy.yearlySectionSub(yearView),
     copy.pm25TrendSectionSub,
   ];
 
@@ -979,25 +1040,28 @@ export function AqiGraphScreen({
       return [{ key: point.key, position: linePosition(index, monthSeries.length), text, wide: rolling }];
     });
     const yearLast = yearSeries.length - 1;
-    const year: AxisLabel[] = yearSeries.flatMap((point, index) => {
-      const crowdedByLast = index !== yearLast && yearLast >= 3 && yearLast % 2 !== 0 && index === yearLast - 1;
-      if (crowdedByLast) return [];
-      if (index % 2 !== 0 && index !== yearLast) return [];
-      return [
-        {
-          key: point.key,
-          position: linePosition(index, yearSeries.length),
-          text: copy.monthLabels[Number(point.key.slice(5, 7)) - 1] ?? point.key,
-        },
-      ];
-    });
+    const year: AxisLabel[] =
+      yearView === PAST_YEAR
+        ? pastYearAxisLabels(yearSeries, copy.monthLabels)
+        : yearSeries.flatMap((point, index) => {
+            const crowdedByLast = index !== yearLast && yearLast >= 3 && yearLast % 2 !== 0 && index === yearLast - 1;
+            if (crowdedByLast) return [];
+            if (index % 2 !== 0 && index !== yearLast) return [];
+            return [
+              {
+                key: point.key,
+                position: linePosition(index, yearSeries.length),
+                text: copy.monthLabels[Number(point.key.slice(5, 7)) - 1] ?? point.key,
+              },
+            ];
+          });
     const decade: AxisLabel[] = decadeSeries.map((point, index) => ({
       key: point.key,
       position: linePosition(index, decadeSeries.length),
       text: point.key.slice(2),
     }));
     return [day, month, year, decade];
-  }, [copy.monthLabels, decadeSeries, monthKey, monthSeries, yearSeries]);
+  }, [copy.monthLabels, decadeSeries, monthKey, monthSeries, yearSeries, yearView]);
 
   const foundMonth = yearSeries.findIndex((point) => point.key === monthKey);
   const monthIndexOnYear = foundMonth >= 0 ? foundMonth : Math.max(0, yearSeries.length - 1);
@@ -1044,7 +1108,8 @@ export function AqiGraphScreen({
               : copy.monthMostSimilar(similarName, similar.year);
         }
       } else if (index === 2 && values.length > 0) {
-        takeaway = yearSeasonTakeaway(points, yearView, copy, currentYear);
+        const insightYear = yearView === PAST_YEAR ? currentYear : yearView;
+        takeaway = yearSeasonTakeaway(points, insightYear, copy, currentYear);
       } else if (index === 3 && values.length > 0) {
         takeaway = copy.decadeLevel;
       }
@@ -1172,6 +1237,15 @@ export function AqiGraphScreen({
   const yearMenuOptions: SelectOption[] = [...availableYears]
     .reverse()
     .map((year) => ({ value: String(year), label: String(year) }));
+  const currentYear = new Date().getFullYear();
+  const chartYearOptions: SelectOption[] = [
+    { value: PAST_YEAR, label: copy.pastYear },
+    ...availableYears
+      .filter((year) => year !== currentYear)
+      .reverse()
+      .map((year) => ({ value: String(year), label: String(year) })),
+  ];
+  const yearChipLabel = yearView === PAST_YEAR ? copy.pastYear : String(yearView);
   const monthChipLabel =
     monthKey === PAST_30_DAYS
       ? copy.past30Days
@@ -1365,16 +1439,16 @@ export function AqiGraphScreen({
                     />
                   ) : null}
                 </View>
-              ) : page === 2 && yearMenuOptions.length > 0 ? (
+              ) : page === 2 ? (
                 <DropdownSelect
-                  label={String(yearView)}
-                  accessibilityLabel={`${copy.selectYear}, ${yearView}`}
+                  label={yearChipLabel}
+                  accessibilityLabel={`${copy.selectYear}, ${yearChipLabel}`}
                   open={openSelect === 'chartYear'}
-                  options={yearMenuOptions}
-                  selected={String(yearView)}
+                  options={chartYearOptions}
+                  selected={yearView === PAST_YEAR ? PAST_YEAR : String(yearView)}
                   onOpen={() => setOpenSelect('chartYear')}
                   onClose={() => setOpenSelect(null)}
-                  onSelect={(value) => setYearView(Number(value))}
+                  onSelect={(value) => setYearView(value === PAST_YEAR ? PAST_YEAR : Number(value))}
                 />
               ) : null}
             </View>

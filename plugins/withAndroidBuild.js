@@ -1,10 +1,52 @@
-const { withAndroidManifest, withGradleProperties } = require('@expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
+const { withAndroidManifest, withAppBuildGradle, withGradleProperties } = require('@expo/config-plugins');
 
-/** Mapbox declares these. The app never reads device location, matching the iOS plist note. */
+/**
+ * Permissions this app does not use.
+ * Location comes from Mapbox. Microphone and audio settings come from the
+ * unused expo-av module. Draw-over-apps comes from expo-dev-client. Legacy
+ * storage is unused. tools:node="remove" strips them from library merges too.
+ * iOS drops the microphone usage string because expo-av is no longer a dependency.
+ * Notification, vibrate, internet, and boot-completed stay.
+ */
 const BLOCKED_ANDROID_PERMISSIONS = [
   'android.permission.ACCESS_COARSE_LOCATION',
   'android.permission.ACCESS_FINE_LOCATION',
+  'android.permission.RECORD_AUDIO',
+  'android.permission.MODIFY_AUDIO_SETTINGS',
+  'android.permission.SYSTEM_ALERT_WINDOW',
+  'android.permission.READ_EXTERNAL_STORAGE',
+  'android.permission.WRITE_EXTERNAL_STORAGE',
 ];
+
+function intentHasScheme(intent, scheme) {
+  const data = intent?.data ?? [];
+  return data.some((item) => item.$?.['android:scheme'] === scheme);
+}
+
+/** Android 11+ hides mailto apps from Linking.canOpenURL unless the manifest queries them. */
+function ensureMailtoQuery(manifest) {
+  const queries = manifest.queries ?? [];
+  const already = queries.some((query) =>
+    (query.intent ?? []).some(
+      (intent) =>
+        intentHasScheme(intent, 'mailto') &&
+        (intent.action ?? []).some((action) => action.$?.['android:name'] === 'android.intent.action.VIEW'),
+    ),
+  );
+  if (!already) {
+    queries.push({
+      intent: [
+        {
+          action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
+          data: [{ $: { 'android:scheme': 'mailto' } }],
+        },
+      ],
+    });
+  }
+  manifest.queries = queries;
+}
 
 function withBlockedLocationPermissions(config) {
   return withAndroidManifest(config, (exported) => {
@@ -26,6 +68,79 @@ function withBlockedLocationPermissions(config) {
       }
     }
     manifest['uses-permission'] = permissions;
+    ensureMailtoQuery(manifest);
+    return exported;
+  });
+}
+
+/**
+ * Enable FCM only when google-services.json is actually on disk.
+ *
+ * app.json points android.googleServicesFile at ./google-services.json. Expo's
+ * prebuild then copies that file to android/app and adds the Google Services
+ * Gradle plugin, which is what lets expo-notifications initialize Firebase
+ * Messaging. The file is gitignored, so a checkout without it must still
+ * prebuild: drop the path so the Google Services mods no-op. Do not add
+ * Firebase Analytics or any other Firebase SDK. iOS is unchanged.
+ */
+function withOptionalGoogleServices(config) {
+  config.android = config.android ?? {};
+  const configured = config.android.googleServicesFile ?? './google-services.json';
+  const file = path.resolve(process.cwd(), configured);
+  if (!fs.existsSync(file)) {
+    delete config.android.googleServicesFile;
+    return config;
+  }
+
+  const expectedPackage = config.android.package;
+  const packages = readGoogleServicesPackages(file);
+  if (expectedPackage && !packages.includes(expectedPackage)) {
+    throw new Error(
+      `google-services.json has no Android client for ${expectedPackage}. Found: ${packages.join(', ') || 'none'}.`,
+    );
+  }
+
+  config.android.googleServicesFile = configured;
+  return config;
+}
+
+function readGoogleServicesPackages(file) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`google-services.json at ${file} is not valid JSON.`);
+  }
+  const clients = Array.isArray(parsed.client) ? parsed.client : [];
+  return clients
+    .map((client) => client?.client_info?.android_client_info?.package_name)
+    .filter((name) => typeof name === 'string');
+}
+
+/**
+ * Expo writes `apply plugin: com.google.gms.google-services` into the app
+ * Gradle file, but that id is not on the app classpath under SDK 54.
+ * Give the app module its own classpath when the plugin line is present.
+ */
+function withGoogleServicesAppClasspath(config) {
+  return withAppBuildGradle(config, (exported) => {
+    const contents = exported.modResults.contents;
+    const pluginLine = "apply plugin: 'com.google.gms.google-services'";
+    const classpathLine = "classpath 'com.google.gms:google-services:4.4.1'";
+    if (!contents.includes(pluginLine) || contents.includes(classpathLine)) {
+      return exported;
+    }
+    exported.modResults.contents = `buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        ${classpathLine}
+    }
+}
+
+${contents}`;
     return exported;
   });
 }
@@ -44,6 +159,8 @@ function setGradleProperty(modResults, key, value) {
  * emulator (x86_64) and a typical phone (arm64-v8a) can both install.
  */
 function withAndroidBuild(config) {
+  config = withOptionalGoogleServices(config);
+  config = withGoogleServicesAppClasspath(config);
   config = withBlockedLocationPermissions(config);
   return withGradleProperties(config, (exported) => {
     setGradleProperty(

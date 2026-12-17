@@ -20,7 +20,8 @@ import { type MapLoadSource } from './lib/shell/mapLoadActivity';
 import { ModelProjectionMap } from './components/map/projection/ModelProjectionMap';
 import { SsfAirQualityScreen } from './components/map/SsfAirQualityScreen';
 import { regionFromSensorData } from './lib/map/mapRegionFromData';
-import { LanguageProvider } from './contexts/LanguageProvider';
+import { LanguageProvider, useAppLanguage } from './contexts/LanguageProvider';
+import { useAqiNotificationOpen } from './hooks/useAqiNotificationOpen';
 import { useSsfAirQuality } from './hooks/useSsfAirQuality';
 import { ensureAnonymousSession } from './lib/shell/supabase';
 
@@ -33,8 +34,24 @@ const ROOT_TAB_BAR_TOP_RADIUS = 16;
 type RootTab = 'map' | 'graph' | 'education';
 
 /** Tab screens, overlay map modal, and tab bar. Requires SafeAreaProvider ancestor. */
+const rootTabA11y = {
+  en: {
+    map: 'Open map tab',
+    graph: 'Open graph tab',
+    education: 'Open education tab',
+  },
+  es: {
+    map: 'Abrir la pestaña del mapa',
+    graph: 'Abrir la pestaña de gráficas',
+    education: 'Abrir la pestaña de educación',
+  },
+} as const;
+
 function AppContent() {
   const insets = useSafeAreaInsets();
+  const { language } = useAppLanguage();
+  const tabA11y = rootTabA11y[language];
+  const notificationOpen = useAqiNotificationOpen();
   const [activeTab, setActiveTab] = useState<RootTab>('map');
   const {
     sensors,
@@ -109,6 +126,13 @@ function AppContent() {
     setModelProjectionOpen(false);
   }, [activeTab]);
 
+  // A tapped alert opens the map even if another tab or the projection overlay was showing.
+  useEffect(() => {
+    if (notificationOpen == null) return;
+    setActiveTab('map');
+    setModelProjectionOpen(false);
+  }, [notificationOpen]);
+
   return (
     <View style={styles.appRoot}>
       <View style={styles.screenContainer}>
@@ -137,6 +161,7 @@ function AppContent() {
             onLocalLoadSources={onLocalLoadSources}
             onIngestSensorReadings={ingestSensorReadings}
             onIngestDailySnapshots={ingestDailySnapshots}
+            notificationOpen={notificationOpen}
           />
         </View>
         <View
@@ -175,7 +200,7 @@ function AppContent() {
           onPress={() => setActiveTab('map')}
           style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
           accessibilityRole="button"
-          accessibilityLabel="Open map tab"
+          accessibilityLabel={tabA11y.map}
         >
           <Ionicons name={activeTab === 'map' ? 'map' : 'map-outline'} size={22} color={activeTab === 'map' ? '#0f172a' : '#64748b'} />
         </Pressable>
@@ -183,7 +208,7 @@ function AppContent() {
           onPress={() => setActiveTab('graph')}
           style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
           accessibilityRole="button"
-          accessibilityLabel="Open graph tab"
+          accessibilityLabel={tabA11y.graph}
         >
           <Ionicons
             name={activeTab === 'graph' ? 'bar-chart' : 'bar-chart-outline'}
@@ -195,7 +220,7 @@ function AppContent() {
           onPress={() => setActiveTab('education')}
           style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
           accessibilityRole="button"
-          accessibilityLabel="Open education tab"
+          accessibilityLabel={tabA11y.education}
         >
           <Ionicons
             name={activeTab === 'education' ? 'school' : 'school-outline'}

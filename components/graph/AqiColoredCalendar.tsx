@@ -10,8 +10,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, StyleSheet, View } from 'react-native';
-import { Calendar } from 'react-native-calendars';
+import { Calendar, LocaleConfig } from 'react-native-calendars';
 
+import { useAppLanguage } from '../../contexts/LanguageProvider';
+import type { AppLanguage } from '../../contexts/appLanguage';
 import { educationTheme } from '../../lib/education/educationContent';
 import { aqiCategory } from '../../lib/shell/airQualityBreakpoints';
 import {
@@ -21,6 +23,31 @@ import {
   type DaySummary,
 } from '../../lib/graph/aqiCalendarData';
 import { dateKeyLocal, enumerateDaysInMonth, monthKeyFromDate } from '../../lib/graph/aqiHourlyAggregation';
+
+LocaleConfig.locales.en = {
+  monthNames: [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ],
+  monthNamesShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  dayNames: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  dayNamesShort: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  today: 'Today',
+};
+LocaleConfig.locales.es = {
+  monthNames: [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ],
+  monthNamesShort: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],
+  dayNames: ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'],
+  dayNamesShort: ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'],
+  today: 'Hoy',
+};
+
+function applyCalendarLocale(language: AppLanguage) {
+  LocaleConfig.defaultLocale = language;
+}
 
 const DAY_FADE_DURATION_MS = 500; // ms for each day cell to reach full opacity
 const DAY_FADE_STAGGER_MS = 80; // delay between adjacent days in the fade sequence
@@ -51,6 +78,8 @@ export function AqiColoredCalendar({
   highlightSelectedDay = true,
   height = 360,
 }: AqiColoredCalendarProps) {
+  const { language } = useAppLanguage();
+  applyCalendarLocale(language);
   const [loadingDayData, setLoadingDayData] = useState(false);
   const [daySummaries, setDaySummaries] = useState<Map<string, DaySummary>>(new Map());
   const [visibleMonth, setVisibleMonth] = useState<string | null>(null);
@@ -296,7 +325,8 @@ export function AqiColoredCalendar({
     <View style={styles.root}>
       <Animated.View style={[styles.calendarWrap, { opacity: monthBlendOpacity, height }]}>
         <Calendar
-          key={activeMonthKey}
+          key={`${activeMonthKey}-${language}`}
+          firstDay={0}
           current={activeMonthDate}
           maxDate={maxDate}
           hideExtraDays

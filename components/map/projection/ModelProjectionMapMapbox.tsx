@@ -56,10 +56,11 @@ import {
   formatProjectionHeader,
   minutesAheadForStep,
   modelProjectionContent,
+  projectionMajorLabel,
   PROJECTION_FRAME_COUNT,
   PROJECTION_FUTURE_STEPS,
-  PROJECTION_MAJOR_LABELS,
   PROJECTION_MAJOR_STEP_INDICES,
+  translateProjectionStatus,
   type ModelProjectionContent,
 } from '../../../lib/map/projection/modelProjectionContent';
 import { resolveHeatmapGridRows } from '../../../lib/map/recomputeKriging';
@@ -309,7 +310,8 @@ export function ModelProjectionMap({
   const displayOpacity = Math.max(0.5, (activeFrame?.opacityScale ?? 1) * (1 - uncertainty * 0.55));
   const minutesAhead = activeFrame?.minutesAhead ?? minutesAheadForStep(selectedStep);
   const loadProgressDisplay = Math.max(0.04, Math.min(1, loadProgress));
-  const projectionHeader = formatProjectionHeader(minutesAhead);
+  const projectionHeader = formatProjectionHeader(minutesAhead, language);
+  const shownLoadMessage = translateProjectionStatus(loadMessage, language);
   const maxSelectableStep =
     precomputedFrames && precomputedFrames.length > 1 ? precomputedFrames.length - 1 : 0;
   const stepNavEnabled = heatmapAvailable && !loading && maxSelectableStep > 0;
@@ -398,12 +400,14 @@ export function ModelProjectionMap({
             <Text style={styles.subtitle}>{content.shortBlurb}</Text>
             {!loading && analogQuality ? (
               <Text style={styles.meta}>
-                {analogQuality.topKCount} matches from {analogQuality.librarySampleCount} library
-                samples
-                {analogQuality.meanTopKDistance != null
-                  ? ` · avg distance ${analogQuality.meanTopKDistance.toFixed(0)}`
-                  : ''}
-                {analogQuality.usedWeakFallback ? ' · includes recent-trend blend' : ''}
+                {content.matchSummary(
+                  analogQuality.topKCount,
+                  analogQuality.librarySampleCount,
+                  analogQuality.meanTopKDistance != null
+                    ? analogQuality.meanTopKDistance.toFixed(0)
+                    : null,
+                  analogQuality.usedWeakFallback,
+                )}
               </Text>
             ) : null}
           </View>
@@ -412,7 +416,7 @@ export function ModelProjectionMap({
             hitSlop={12}
             style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
             accessibilityRole="button"
-            accessibilityLabel="Close model projection"
+            accessibilityLabel={content.closeA11y}
           >
             <Ionicons name="close" size={22} color="#334155" />
           </Pressable>
@@ -421,7 +425,7 @@ export function ModelProjectionMap({
         {!heatmapAvailable ? (
           <View style={styles.unavailableBanner}>
             <Ionicons name="cloud-offline-outline" size={16} color="#475569" />
-            <Text style={styles.unavailableText}>Current heatmap unavailable.</Text>
+            <Text style={styles.unavailableText}>{content.heatmapUnavailable}</Text>
           </View>
         ) : null}
 
@@ -430,8 +434,8 @@ export function ModelProjectionMap({
             <Ionicons name="information-circle-outline" size={16} color="#92400e" />
             <Text style={styles.fallbackText}>
               {__DEV__ && windErrorMessage
-                ? `Wind correction unavailable: ${windErrorMessage}`
-                : 'Wind correction unavailable. Analog projection only.'}
+                ? content.windUnavailableDetail(windErrorMessage)
+                : content.windUnavailable}
             </Text>
           </View>
         ) : null}
@@ -440,8 +444,7 @@ export function ModelProjectionMap({
           <View style={styles.fallbackBanner}>
             <Ionicons name="stats-chart-outline" size={16} color="#92400e" />
             <Text style={styles.fallbackText}>
-              Limited analog match — blending with recent trend (
-              {Math.round(analogQuality.weakFallbackWeight * 100)}%).
+              {content.limitedAnalog(Math.round(analogQuality.weakFallbackWeight * 100))}
             </Text>
           </View>
         ) : null}
@@ -494,7 +497,7 @@ export function ModelProjectionMap({
           {loading ? (
             <View style={styles.loadingOverlay} pointerEvents="none">
               <ActivityIndicator size="large" color="#475569" />
-              <Text style={styles.loadingText}>{loadMessage}</Text>
+              <Text style={styles.loadingText}>{shownLoadMessage}</Text>
               <View style={styles.progressTrack}>
                 <View style={[styles.progressFill, { width: `${loadProgressDisplay * 100}%` }]} />
               </View>
@@ -523,7 +526,7 @@ export function ModelProjectionMap({
                 pressed && stepNavEnabled && selectedStep > 0 && styles.stepNavBtnPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Previous hour"
+              accessibilityLabel={content.previousHourA11y}
             >
               <Ionicons
                 name="chevron-back"
@@ -553,7 +556,7 @@ export function ModelProjectionMap({
                   styles.stepNavBtnPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Next hour"
+              accessibilityLabel={content.nextHourA11y}
             >
               <Text
                 style={[
@@ -586,7 +589,7 @@ export function ModelProjectionMap({
                   (loading || stepIndex > maxSelectableStep) && styles.tickBtnDisabled,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={PROJECTION_MAJOR_LABELS[idx]}
+                accessibilityLabel={projectionMajorLabel(idx, language)}
                 accessibilityState={{
                   selected: selectedStep === stepIndex,
                   disabled: loading || stepIndex > maxSelectableStep,
@@ -599,7 +602,7 @@ export function ModelProjectionMap({
                     (loading || stepIndex > maxSelectableStep) && styles.tickLabelDisabled,
                   ]}
                 >
-                  {PROJECTION_MAJOR_LABELS[idx]}
+                  {projectionMajorLabel(idx, language)}
                 </Text>
               </Pressable>
             ))}

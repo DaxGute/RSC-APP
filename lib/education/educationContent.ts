@@ -144,6 +144,12 @@ export const EDUCATION_PRIVACY_POLICY_URL =
 /** Feedback email opened from the Education tab footer. */
 export const EDUCATION_FEEDBACK_EMAIL = 'daxton@stanford.edu';
 
+/** Screen-reader description of the Section 1 source illustration. */
+export const pmSourceIllustrationA11y: Record<AppLanguage, string> = {
+  en: 'A factory, a Toyota Celica, and a wildfire. Smoke rises from each, gathers into a cloud, and fades.',
+  es: 'Una fábrica, un Toyota Celica y un incendio forestal. El humo sale de cada uno, se junta en una nube y se disipa.',
+};
+
 export function buildEducationFeedbackMailto(): string {
   const subject = encodeURIComponent('Rise South City Feedback');
   const body = encodeURIComponent(
