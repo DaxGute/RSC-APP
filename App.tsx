@@ -116,6 +116,9 @@ function AppContent() {
   });
   const splashSources = localLoadSources.length > 0 ? localLoadSources : loadSources;
   const [modelProjectionOpen, setModelProjectionOpen] = useState(false);
+  const handleModelProjectionOpenChange = useCallback((open: boolean) => {
+    setModelProjectionOpen(open);
+  }, []);
   const mapRegion = useMemo(
     () => regionFromSensorData(presented.sensors, presented.kriging),
     [presented.kriging, presented.sensors],
@@ -157,6 +160,7 @@ function AppContent() {
             insufficientData={presented.insufficientData}
             averageAqiTimeseries={presented.averageAqiTimeseries}
             modelProjectionOpen={modelProjectionOpen}
+            onModelProjectionOpenChange={handleModelProjectionOpenChange}
             loadCoverOpaque={loadCoverOpaque}
             onLocalLoadSources={onLocalLoadSources}
             onIngestSensorReadings={ingestSensorReadings}

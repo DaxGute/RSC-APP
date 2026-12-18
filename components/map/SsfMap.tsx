@@ -52,6 +52,7 @@ export const SsfMap = isMapboxNativeAvailable()
 /** Top-left overlay buttons; zoom handlers optional (hidden when both are omitted). */
 export type MapScaleActionsProps = {
   onNotificationPress?: () => void;
+  onModelingPress?: () => void;
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   canZoomIn?: boolean;
@@ -63,9 +64,10 @@ export type MapScaleActionsProps = {
 /** Alert pill matches the language toggle. Zoom is that same pill turned on its side. */
 const ALERT_PILL_HEIGHT = GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT;
 
-/** Alert and zoom controls overlaid on SsfMap / model projection maps. */
+/** Alert, Model, and zoom controls overlaid on SsfMap / model projection maps. */
 export function MapScaleActions({
   onNotificationPress,
+  onModelingPress,
   onZoomIn,
   onZoomOut,
   canZoomIn = true,
@@ -77,7 +79,7 @@ export function MapScaleActions({
   const insets = useSafeAreaInsets();
   const [alertBox, setAlertBox] = useState<{ width: number; height: number } | null>(null);
   const showZoom = onZoomIn != null && onZoomOut != null;
-  const showActions = onNotificationPress != null || showZoom;
+  const showActions = onNotificationPress != null || onModelingPress != null || showZoom;
   if (!showActions) return null;
 
   const zoomWidth = alertBox?.height ?? ALERT_PILL_HEIGHT;
@@ -110,6 +112,19 @@ export function MapScaleActions({
           <Ionicons name="notifications-outline" size={18} color="#1f2937" />
           <Text style={scaleStyles.actionLabel} numberOfLines={1}>
             {content.mapAlertButton}
+          </Text>
+        </Pressable>
+      ) : null}
+      {onModelingPress ? (
+        <Pressable
+          onPress={onModelingPress}
+          style={({ pressed }) => [scaleStyles.actionBtn, pressed && scaleStyles.actionBtnPressed]}
+          accessibilityRole="button"
+          accessibilityLabel={content.mapModelButtonA11y}
+        >
+          <Ionicons name="layers-outline" size={18} color="#1f2937" />
+          <Text style={scaleStyles.actionLabel} numberOfLines={1}>
+            {content.mapModelButton}
           </Text>
         </Pressable>
       ) : null}

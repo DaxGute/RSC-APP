@@ -131,7 +131,8 @@ export function GlobalLanguageSwitch() {
 const styles = StyleSheet.create({
   host: {
     position: 'absolute',
-    zIndex: 260,
+    zIndex: 400,
+    elevation: 24,
   },
   track: {
     borderRadius: 999,

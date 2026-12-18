@@ -33,6 +33,17 @@ import {
 } from '../../lib/map/sensorTypes';
 import { KrigingHeatmapLayer } from './KrigingHeatmapLayer';
 
+/**
+ * Compact callout height used only to flip a card that would leave the map.
+ * The screen estimates placement from the tap point; reminder and notification
+ * opens have no tap point, so this map checks the real pin location.
+ */
+const CALLOUT_FIT_HEIGHT = 460;
+/** Status bar, language pill, and a gap. Coordinates are inside the map view. */
+const CALLOUT_TOP_CLEARANCE = 168;
+/** Timeline, date chips, and the gap above them. */
+const CALLOUT_BOTTOM_CLEARANCE = 250;
+
 /** Passed to onSelectCoordinate so the screen can place callouts and detect sensor taps. */
 export type MapSelectDetail = {
   screenPointX?: number | null;
@@ -136,6 +147,8 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
 ) {
   const mapLayoutReadyRef = useRef(false);
   const [mapLayoutReady, setMapLayoutReady] = useState(false);
+  const mapViewRef = useRef<Mapbox.MapView>(null);
+  const mapHeightRef = useRef(0);
   const cameraRef = useRef<Mapbox.Camera>(null);
   const lastSensorTapMsRef = useRef(0);
   const [zoomLevel, setZoomLevel] = useState(DEFAULT_ZOOM_LEVEL);
@@ -363,8 +376,9 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
 
   // Defer MapView mount until layout is non-zero (avoids zero-size Mapbox init on some devices).
   const handleWrapLayout = useCallback((event: LayoutChangeEvent) => {
-    if (mapLayoutReadyRef.current) return;
     const { width, height } = event.nativeEvent.layout;
+    if (height > 0) mapHeightRef.current = height;
+    if (mapLayoutReadyRef.current) return;
     if (width > 0 && height > 0) {
       mapLayoutReadyRef.current = true;
       setMapLayoutReady(true);
@@ -445,12 +459,46 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
     setAnimatedCallout(selectedCallout);
     setAnimatedPlacement(selectedCalloutPlacement);
     setAnimatedShiftX(selectedCalloutShiftX);
+
+    const map = mapViewRef.current;
+    if (!map) return;
+    let cancelled = false;
+    void map
+      .getPointInView([selected.longitude, selected.latitude])
+      .then((point) => {
+        if (cancelled) return;
+        const y = Array.isArray(point) ? point[1] : null;
+        if (typeof y !== 'number' || !Number.isFinite(y)) return;
+        const height = mapHeightRef.current;
+        if (height <= 0) return;
+        const topLimit = CALLOUT_TOP_CLEARANCE;
+        const bottomLimit = height - CALLOUT_BOTTOM_CLEARANCE;
+        const needed = CALLOUT_FIT_HEIGHT;
+        const aboveFits = y - needed >= topLimit;
+        const belowFits = y + needed <= bottomLimit;
+        let next = selectedCalloutPlacement;
+        if (next === 'above' && !aboveFits && belowFits) next = 'below';
+        else if (next === 'below' && !belowFits && aboveFits) next = 'above';
+        else if (!aboveFits && !belowFits) {
+          const spaceAbove = y - topLimit;
+          const spaceBelow = bottomLimit - y;
+          next = spaceBelow > spaceAbove ? 'below' : 'above';
+        }
+        setAnimatedPlacement(next);
+      })
+      .catch(() => {
+        /* Keep the placement chosen from the tap point. */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selected, selectedCallout, selectedCalloutPlacement, selectedCalloutShiftX]);
 
   return (
     <View style={styles.wrap} onLayout={handleWrapLayout}>
       {mapLayoutReady ? (
       <Mapbox.MapView
+        ref={mapViewRef}
         style={styles.map}
         styleURL={Mapbox.StyleURL.Street}
         compassEnabled={false}

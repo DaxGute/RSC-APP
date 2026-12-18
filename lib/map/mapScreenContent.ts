@@ -65,6 +65,8 @@ export type MapScreenContent = {
   cancelAlertLocationSelection: string;
   mapAlertButton: string;
   mapAlertButtonA11y: string;
+  mapModelButton: string;
+  mapModelButtonA11y: string;
   zoomInA11y: string;
   zoomOutA11y: string;
   panelOutOfBounds: string;
@@ -135,6 +137,8 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     cancelAlertLocationSelection: 'Cancel alert location selection',
     mapAlertButton: 'Alert',
     mapAlertButtonA11y: 'Go to notification location and open settings',
+    mapModelButton: 'Model',
+    mapModelButtonA11y: 'Open the experimental forecast',
     zoomInA11y: 'Zoom in map',
     zoomOutA11y: 'Zoom out map',
     panelOutOfBounds: 'Out of bounds',
@@ -211,6 +215,8 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     cancelAlertLocationSelection: 'Cancelar selección de ubicación de alerta',
     mapAlertButton: 'Alerta',
     mapAlertButtonA11y: 'Ir a la ubicación de notificación y abrir ajustes',
+    mapModelButton: 'Modelo',
+    mapModelButtonA11y: 'Abrir el pronóstico experimental',
     zoomInA11y: 'Acercar mapa',
     zoomOutA11y: 'Alejar mapa',
     panelOutOfBounds: 'Fuera del área',

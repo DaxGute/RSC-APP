@@ -249,6 +249,8 @@ export type SsfAirQualityScreenProps = {
   insufficientData: boolean;
   averageAqiTimeseries: Array<{ time: string; avgAqi: number }>;
   modelProjectionOpen: boolean;
+  /** Opens the experimental forecast once the map is on live Today. */
+  onModelProjectionOpenChange: (open: boolean) => void;
   /** True once the load splash is fully opaque and visual commits are allowed. */
   loadCoverOpaque: boolean;
   /** Names the in-flight day/month fetch on the load splash. Empty clears it. */
@@ -292,6 +294,7 @@ export function SsfAirQualityScreen({
   insufficientData,
   averageAqiTimeseries,
   modelProjectionOpen,
+  onModelProjectionOpenChange,
   loadCoverOpaque,
   onLocalLoadSources,
   onIngestSensorReadings,
@@ -822,6 +825,51 @@ export function SsfAirQualityScreen({
     timeFilterMode,
   ]);
 
+  const [modelProjectionPending, setModelProjectionPending] = useState(false);
+
+  /** Forecast uses the live Today surface. Return there first when another day is showing. */
+  const handleModelingPress = useCallback(() => {
+    if (
+      timeFilterMode === 'Day' &&
+      selectedDayLabel === 'Today' &&
+      viewingLive &&
+      !timelineLoading &&
+      !loading &&
+      kriging.length > 0
+    ) {
+      onModelProjectionOpenChange(true);
+      return;
+    }
+    setModelProjectionPending(true);
+    selectDayLabel('Today');
+  }, [
+    kriging.length,
+    loading,
+    onModelProjectionOpenChange,
+    selectDayLabel,
+    selectedDayLabel,
+    timeFilterMode,
+    timelineLoading,
+    viewingLive,
+  ]);
+
+  useEffect(() => {
+    if (!modelProjectionPending) return;
+    if (timeFilterMode !== 'Day' || selectedDayLabel !== 'Today') return;
+    if (!viewingLive || timelineLoading || loading || kriging.length === 0) return;
+    setModelProjectionPending(false);
+    onModelProjectionOpenChange(true);
+  }, [
+    kriging.length,
+    loading,
+    modelProjectionPending,
+    onModelProjectionOpenChange,
+    selectedDayLabel,
+    timeFilterMode,
+    timelineLoading,
+    viewingLive,
+  ]);
+
   /** Loads one calendar month: daily rows and every sensor reading in that window. */
   const selectMonthLabel = useCallback((picked: string) => {
     if (timeFilterMode === 'Month' && picked === selectedMonthLabel && readyMonthLoad == null) return;
@@ -1347,6 +1395,7 @@ export function SsfAirQualityScreen({
             {!modelProjectionOpen && !isSelectingAlertLocation ? (
               <MapScaleActions
                 onNotificationPress={focusNotificationLocation}
+                onModelingPress={handleModelingPress}
                 onZoomIn={() => mapRef.current?.zoomIn()}
                 onZoomOut={() => mapRef.current?.zoomOut()}
                 canZoomIn={mapZoomState.canZoomIn}
