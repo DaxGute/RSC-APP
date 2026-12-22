@@ -387,7 +387,15 @@ export function ModelProjectionMap({
   if (!visible) return null;
 
   return (
-    <View style={styles.overlay} pointerEvents="box-none">
+    <View
+      style={[
+        styles.overlay,
+        {
+          bottom: 8 + 6 + 22 + 6 + Math.max(insets.bottom, 10),
+        },
+      ]}
+      pointerEvents="box-none"
+    >
       <View style={styles.root} pointerEvents="auto">
         <View style={[styles.header, { paddingTop: insets.top + GLOBAL_LANGUAGE_SWITCH_CLEARANCE }]}>
           <View style={styles.headerTextCol}>
@@ -538,7 +546,7 @@ export function ModelProjectionMap({
           ) : null}
         </View>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+        <View style={[styles.footer, { paddingBottom: 8 }]}>
           <View style={styles.stepNavRow}>
             <Pressable
               onPress={stepBack}

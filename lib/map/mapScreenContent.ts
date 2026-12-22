@@ -54,6 +54,8 @@ export type MapScreenContent = {
   noDailyReadingSubtitle: string;
   connectionAlertTitle: string;
   connectionAlertReminderBody: string;
+  historyLoadErrorTitle: string;
+  historyLoadErrorBody: string;
   reminderPermissionTitle: string;
   reminderPermissionBody: string;
   reminderPermissionSettings: string;
@@ -82,7 +84,7 @@ export type MapScreenContent = {
   panelPredictedPm25: string;
   panelLoadingData: string;
   panelNoSensorData: string;
-  panelLoadDataError: (message: string) => string;
+  panelLoadDataError: string;
   panelOobBody: string;
   panelNoData: string;
   panelClosestSensor: string;
@@ -124,6 +126,8 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     noDailyReadingSubtitle: 'No reading available for this day.',
     connectionAlertTitle: 'Check your connection',
     connectionAlertReminderBody: 'We could not save your reminder. Check your connection.',
+    historyLoadErrorTitle: 'Could not load this time range',
+    historyLoadErrorBody: 'Check your connection and try again.',
     reminderPermissionTitle: 'Notifications are off',
     reminderPermissionBody: 'Allow notifications to save an air quality reminder for this spot.',
     reminderPermissionSettings: 'Open settings',
@@ -133,7 +137,7 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     reminderServerDeleteTitle: 'Reminder cleared on this device',
     reminderServerDeleteBody:
       'The saved alert was removed from this phone, but it could not be removed from the server. It may still notify you until you are online.',
-    alertLocationBanner: 'Click on a location to set an alert',
+    alertLocationBanner: 'Tap a location to set an alert',
     cancelAlertLocationSelection: 'Cancel alert location selection',
     mapAlertButton: 'Alert',
     mapAlertButtonA11y: 'Go to notification location and open settings',
@@ -143,7 +147,7 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     zoomOutA11y: 'Zoom out map',
     panelOutOfBounds: 'Out of bounds',
     panelAirQuality: 'Air quality',
-    panelClickMap: 'Click a point on the map',
+    panelClickMap: 'Tap a point on the map',
     panelSensorReading: 'Sensor Reading',
     panelLastSensorReading: 'Last Sensor Reading',
     panelStaleSensorNote: (timeLabel) =>
@@ -155,12 +159,12 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     panelPredictedPm25: 'Predicted PM2.5',
     panelLoadingData: 'Loading PurpleAir data…',
     panelNoSensorData: 'No sensor or grid data yet.',
-    panelLoadDataError: (message) => `Couldn't load data: ${message}`,
+    panelLoadDataError: "Couldn't load air quality data. Check your connection.",
     panelOobBody: "Those coordinates aren't inside the configured map area.",
     panelNoData: 'No data',
     panelClosestSensor: 'Closest sensor',
     panelSensorDistance: 'Sensor distance',
-    panelClickMapForSensor: 'Click the map to see the nearest sensor',
+    panelClickMapForSensor: 'Tap the map to see the nearest sensor',
     panelAirQualityReminderA11y: 'Air quality reminder',
     panelCloseA11y: 'Close air quality panel',
     panelDismissA11y: 'Dismiss',
@@ -202,6 +206,8 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     noDailyReadingSubtitle: 'No hay lectura disponible para este día.',
     connectionAlertTitle: 'Revisa tu conexión',
     connectionAlertReminderBody: 'No pudimos guardar tu recordatorio. Revisa tu conexión.',
+    historyLoadErrorTitle: 'No se pudo cargar este periodo',
+    historyLoadErrorBody: 'Revisa tu conexión e inténtalo de nuevo.',
     reminderPermissionTitle: 'Las notificaciones están desactivadas',
     reminderPermissionBody: 'Permite las notificaciones para guardar un recordatorio de calidad del aire en este punto.',
     reminderPermissionSettings: 'Abrir ajustes',
@@ -233,7 +239,7 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     panelPredictedPm25: 'PM2.5 estimado',
     panelLoadingData: 'Cargando datos de PurpleAir…',
     panelNoSensorData: 'Aún no hay datos de sensores ni de la cuadrícula.',
-    panelLoadDataError: (message) => `No se pudieron cargar los datos: ${message}`,
+    panelLoadDataError: 'No se pudieron cargar los datos de calidad del aire. Revisa tu conexión.',
     panelOobBody: 'Esas coordenadas no están dentro del área del mapa configurada.',
     panelNoData: 'Sin datos',
     panelClosestSensor: 'Sensor más cercano',
@@ -262,6 +268,19 @@ export const mapScreenContent: Record<AppLanguage, MapScreenContent> = {
     localeTag: 'es-US',
   },
 };
+
+/** Compact hour tick for day scrubbers and graph axes. */
+export function hourTickLabel(hour: number, language: AppLanguage): string {
+  if (language === 'es') {
+    if (hour === 0) return '0h';
+    if (hour === 12) return '12h';
+    return `${hour}h`;
+  }
+  if (hour === 0) return '12a';
+  if (hour === 12) return '12p';
+  if (hour < 12) return `${hour}a`;
+  return `${hour - 12}p`;
+}
 
 /** Display label for internal day filter keys (`Today`, `Yesterday`, `N Days Ago`). */
 export function displayDayFilterLabel(internal: string, content: MapScreenContent): string {

@@ -53,7 +53,7 @@ Mapbox receives map-load requests needed to display the South San Francisco map.
 
 ### Location
 
-Rise South City does not request device location permission on Android and does not read GPS location.
+Rise South City does not request device location permission and does not read GPS location. Android strips location permissions from the manifest. iOS still includes a Mapbox location usage string because the mapping SDK contains location APIs.
 
 Alert coordinates are map locations you choose. They are not your device's physical location.
 

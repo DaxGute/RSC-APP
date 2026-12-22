@@ -49,7 +49,7 @@ const rootTabA11y = {
 
 function AppContent() {
   const insets = useSafeAreaInsets();
-  const { language } = useAppLanguage();
+  const { language, isReady: languageReady } = useAppLanguage();
   const tabA11y = rootTabA11y[language];
   const notificationOpen = useAqiNotificationOpen();
   const [activeTab, setActiveTab] = useState<RootTab>('map');
@@ -115,6 +115,19 @@ function AppContent() {
     live: liveMap,
   });
   const splashSources = localLoadSources.length > 0 ? localLoadSources : loadSources;
+  const nativeSplashHiddenRef = useRef(false);
+  /** Drop the native launch splash once, after the map loading overlay is on screen. */
+  const hideNativeSplash = useCallback(() => {
+    if (nativeSplashHiddenRef.current) return;
+    nativeSplashHiddenRef.current = true;
+    void SplashScreen.hideAsync().catch((err) => {
+      console.error('[SplashScreen.hideAsync]', err);
+    });
+  }, []);
+  const handleSplashFullyShown = useCallback(() => {
+    onSplashFullyShown();
+    hideNativeSplash();
+  }, [hideNativeSplash, onSplashFullyShown]);
   const [modelProjectionOpen, setModelProjectionOpen] = useState(false);
   const handleModelProjectionOpenChange = useCallback((open: boolean) => {
     setModelProjectionOpen(open);
@@ -135,6 +148,12 @@ function AppContent() {
     setActiveTab('map');
     setModelProjectionOpen(false);
   }, [notificationOpen]);
+
+  // If the map overlay never appears, still release the native splash after first paint.
+  useEffect(() => {
+    if (!languageReady) return;
+    if (!splashVisible) hideNativeSplash();
+  }, [hideNativeSplash, languageReady, splashVisible]);
 
   return (
     <View style={styles.appRoot}>
@@ -234,30 +253,19 @@ function AppContent() {
         </Pressable>
       </View>
       <InitialLoadSplash
-        visible={splashVisible}
+        visible={!languageReady || splashVisible}
         sources={splashSources}
-        onFullyShown={onSplashFullyShown}
+        onFullyShown={handleSplashFullyShown}
       />
     </View>
   );
 }
 
-/** Providers, Supabase anonymous auth, and native splash teardown. */
+/** Providers and Supabase anonymous auth. Native splash is hidden from AppContent. */
 export default function App() {
-  const splashHiddenRef = useRef(false);
-
   useEffect(() => {
     void ensureAnonymousSession().catch((err) => {
       console.error('[ensureAnonymousSession]', err);
-    });
-  }, []);
-
-  // Hide Expo splash once on mount (Strict Mode-safe via ref).
-  useEffect(() => {
-    if (splashHiddenRef.current) return;
-    splashHiddenRef.current = true;
-    void SplashScreen.hideAsync().catch((err) => {
-      console.error('[SplashScreen.hideAsync]', err);
     });
   }, []);
 
@@ -275,8 +283,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  gestureRoot: { flex: 1 },
-  appRoot: { flex: 1, position: 'relative' },
+  gestureRoot: { flex: 1, backgroundColor: '#fbf7fb' },
+  appRoot: { flex: 1, position: 'relative', backgroundColor: '#fbf7fb' },
   screenContainer: {
     flex: 1,
     position: 'relative',

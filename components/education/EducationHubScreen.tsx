@@ -466,7 +466,7 @@ export function EducationHubScreen() {
   }, []);
 
   const onFeedbackPress = useCallback(() => {
-    const mailto = buildEducationFeedbackMailto();
+    const mailto = buildEducationFeedbackMailto(language);
 
     const showFeedbackFallback = () => {
       Alert.alert(
@@ -501,7 +501,7 @@ export function EducationHubScreen() {
         showFeedbackFallback();
       }
     })();
-  }, [copy]);
+  }, [copy, language]);
 
   const activeVideo = copy.videos.find((video) => video.videoId === activeVideoId) ?? null;
 

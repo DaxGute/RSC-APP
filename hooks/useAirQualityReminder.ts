@@ -183,7 +183,6 @@ async function writeAlertToSupabase(
   };
 
   await upsertUserNotificationSettings(payload);
-  console.log('[aqi-reminder] Expo push token registered and saved');
 }
 
 /**
@@ -302,7 +301,7 @@ export function useAirQualityReminder(
           console.error('Remote push registration failed; local reminder kept', e);
           throw new ReminderLocalOnlyError();
         }
-        console.error('SAVE FAILED:', e);
+        console.error('Failed to save air quality reminder', e);
         setReminderState(null);
         await persist(null);
         thresholdCrossRef.current = null;
@@ -374,8 +373,8 @@ export function useAirQualityReminder(
               void persist(next);
               return next;
             });
-          } catch {
-            /* ignore */
+          } catch (err) {
+            console.error('Failed to schedule local air quality reminder', err);
           }
         })();
       }

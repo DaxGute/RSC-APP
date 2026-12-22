@@ -43,8 +43,7 @@ const SsfMapExpoGoFallback = forwardRef<SsfMapHandle, SsfMapProps>(function SsfM
   );
 });
 
-/** Dynamic require avoids bundling @rnmapbox/maps when native module is absent. */
-/** Mapbox when native module is present; otherwise Expo Go fallback with the same ref API. */
+/** Mapbox when the native module is present; otherwise the Expo Go fallback with the same ref API. */
 export const SsfMap = isMapboxNativeAvailable()
   ? require('./SsfMapMapbox').SsfMap
   : SsfMapExpoGoFallback;

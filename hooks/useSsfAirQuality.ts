@@ -81,6 +81,7 @@ function toSensorPoints(
     const sensorIndex = normalizeSensorIndex(r.sensor_index);
     if (
       r.pm25 == null ||
+      !Number.isFinite(r.pm25) ||
       !Number.isFinite(r.latitude) ||
       !Number.isFinite(r.longitude) ||
       sensorIndex == null
@@ -101,6 +102,7 @@ function toSensorPoints(
     const sensorIndex = normalizeSensorIndex(r.sensor_index);
     if (
       r.pm25 == null ||
+      !Number.isFinite(r.pm25) ||
       !Number.isFinite(r.latitude) ||
       !Number.isFinite(r.longitude) ||
       sensorIndex == null
@@ -127,6 +129,7 @@ function toDailySensorPoints(rows: DailySensorAqiRow[] | null): SensorPoint[] {
     const sensorIndex = normalizeSensorIndex(r.sensor_index);
     if (
       r.pm25 == null ||
+      !Number.isFinite(r.pm25) ||
       !Number.isFinite(r.latitude) ||
       !Number.isFinite(r.longitude) ||
       sensorIndex == null
@@ -271,6 +274,8 @@ export function useSsfAirQuality(): SsfAirQualityState & {
   const mounted = useRef(true);
   /** After the first successful map payload, background polls skip the loading overlay. */
   const hasDisplayedMapDataRef = useRef(false);
+  /** Drops stale poll results when a newer loadSensors call has already started. */
+  const loadSensorsGenRef = useRef(0);
   /** Named fetches currently contributing to `loadSources`, keyed by caller. */
   const inflightRef = useRef(new Map<string, MapLoadSource[]>());
 
@@ -330,7 +335,7 @@ export function useSsfAirQuality(): SsfAirQualityState & {
         TIMELINE_HOURS_BACK,
         rollingTodayQueryFromMs(),
       );
-      if (!mounted.current || tErr) return;
+      if (!mounted.current || times.length === 0) return;
       setTimelineTimesAsc((prev) => {
         const merged = trimTimesToRollingDay(mergeTimesAsc(prev, times), pinnedHistoricalTimeRef.current);
         if (!timelineInitRef.current && merged.length > 0) {
@@ -393,6 +398,7 @@ export function useSsfAirQuality(): SsfAirQualityState & {
 
   /** Poll PurpleAir + Clarity for the rolling window; refresh live state and warm the cache. */
   const loadSensors = useCallback(async () => {
+    const gen = (loadSensorsGenRef.current += 1);
     const showLoadingOverlay = !hasDisplayedMapDataRef.current;
     const pending = new Set<MapLoadSource>(['purple-air', 'clarity']);
     if (showLoadingOverlay) {
@@ -404,12 +410,12 @@ export function useSsfAirQuality(): SsfAirQualityState & {
       const { fromIso, toIso } = rollingRecordedTimeBounds();
       const sensorsRes = await fetchSensorReadingsBetweenRecordedTimes(fromIso, toIso, {
         onFinish: (source) => {
-          if (!showLoadingOverlay) return;
+          if (!showLoadingOverlay || gen !== loadSensorsGenRef.current) return;
           pending.delete(source);
           publishInflight('sensors', sourcesInOrder(pending));
         },
       });
-      if (!mounted.current) return;
+      if (!mounted.current || gen !== loadSensorsGenRef.current) return;
 
       const pa = sensorsRes.purpleAir ?? [];
       const cl = sensorsRes.clarity ?? [];
@@ -463,6 +469,7 @@ export function useSsfAirQuality(): SsfAirQualityState & {
         setKriging([]);
       }
     } finally {
+      if (gen !== loadSensorsGenRef.current) return;
       if (showLoadingOverlay) publishInflight('sensors', null);
       if (mounted.current && showLoadingOverlay) setLoading(false);
     }

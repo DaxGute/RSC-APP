@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from 'react';
 import Mapbox from '@rnmapbox/maps';
@@ -280,14 +281,14 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
   const panelTouchLocked = useCallback(() => isPanelTouchLocked?.() ?? false, [isPanelTouchLocked]);
 
   const handleMapPress = useCallback(
-    (event: any) => {
+    (event: Parameters<NonNullable<ComponentProps<typeof Mapbox.MapView>['onPress']>>[0]) => {
       if (panelTouchLocked()) return;
       if (Date.now() - lastSensorTapMsRef.current < SENSOR_TAP_MAP_GUARD_MS) return;
       const coords = event?.geometry?.coordinates;
       if (!Array.isArray(coords) || coords.length < 2) return;
       const [lon, lat] = coords;
-      const maybePageX = (event?.properties as { screenPointX?: number } | undefined)?.screenPointX ?? null;
-      const maybePageY = (event?.properties as { screenPointY?: number } | undefined)?.screenPointY ?? null;
+      const maybePageX = event?.properties?.screenPointX ?? null;
+      const maybePageY = event?.properties?.screenPointY ?? null;
       const sensorDetail = resolveSensorAt(lat, lon, undefined, SENSOR_MAP_HIT_KM);
       if (sensorDetail) lastSensorTapMsRef.current = Date.now();
       handlePress(lat, lon, maybePageX, maybePageY, sensorDetail);
@@ -296,15 +297,20 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
   );
 
   const handleSensorPress = useCallback(
-    (event: any) => {
+    (event: Parameters<NonNullable<ComponentProps<typeof Mapbox.ShapeSource>['onPress']>>[0]) => {
       if (panelTouchLocked()) return;
       const feature = event.features?.[0];
       const coords = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : null;
       if (!coords || coords.length < 2) return;
       const [lon, lat] = coords;
-      const sensorDetail = resolveSensorAt(lat, lon, feature?.properties, SENSOR_FEATURE_HIT_KM);
+      const sensorDetail = resolveSensorAt(
+        lat,
+        lon,
+        feature?.properties ?? undefined,
+        SENSOR_FEATURE_HIT_KM,
+      );
       if (!sensorDetail) return;
-      const pressPoint = (event as { point?: { x?: number; y?: number } }).point;
+      const pressPoint = event.point;
       const maybePageX =
         typeof pressPoint?.x === 'number' && Number.isFinite(pressPoint.x) ? pressPoint.x : null;
       const maybePageY =

@@ -289,7 +289,7 @@ gradle.buildFinished {
 }
 
 /**
- * Keep Gradle inside this machine's 16 GB RAM budget and ship ABIs the
+ * Cap Gradle heap and worker count for local machines, and ship ABIs the
  * emulator (x86_64) and a typical phone (arm64-v8a) can both install.
  */
 function withAndroidBuild(config) {

@@ -28,7 +28,7 @@ export type AqiGraphCopy = {
   statMean: (value: number) => string;
   statPeak: (value: number) => string;
   statPm25: (value: number) => string;
-  /** Percentile line under mean and peak, e.g. "85% of the cleanest days". */
+  /** Percentile line under mean and peak. `percentile` is the share of samples at or below the value. */
   percentileCleanestDay: (percentile: number) => string;
   percentileCleanestMonth: (percentile: number) => string;
   percentileCleanestYear: (percentile: number) => string;
@@ -72,6 +72,7 @@ export type AqiGraphCopy = {
   yearlySectionSub: (year: number) => string;
   loadingDailyPm25: string;
   noDailyPm25: string;
+  noDecadeAverages: string;
   previousYear: string;
   monthLabels: readonly string[];
   ssfTrendsSectionLabel: string;
@@ -168,9 +169,9 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     statMean: (value) => `Mean ${value}`,
     statPeak: (value) => `Peak ${value}`,
     statPm25: (value) => `PM2.5 ${value} µg/m³`,
-    percentileCleanestDay: (percentile) => `${percentile}% of the cleanest days`,
-    percentileCleanestMonth: (percentile) => `${percentile}% of the cleanest months`,
-    percentileCleanestYear: (percentile) => `${percentile}% of the cleanest years`,
+    percentileCleanestDay: (percentile) => `${percentile}% of days were this clean or cleaner`,
+    percentileCleanestMonth: (percentile) => `${percentile}% of months were this clean or cleaner`,
+    percentileCleanestYear: (percentile) => `${percentile}% of years were this clean or cleaner`,
     categoryTagLabels: ['Good', 'Moderate', 'Sensitive', 'Unhealthy', 'Very Unhealthy', 'Hazardous'],
     dayLowestAround: (when) => `For this week, the lowest is around ${when}.`,
     monthMostSimilar: (month, year) => `This month is most similar to ${month} ${year}.`,
@@ -215,6 +216,7 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     yearlySectionSub: (year) => `Monthly average AQI for ${year}.`,
     loadingDailyPm25: 'Loading daily PM2.5…',
     noDailyPm25: 'No daily PM2.5 averages yet.',
+    noDecadeAverages: 'No decade averages yet.',
     previousYear: 'Previous Year',
     monthLabels: MONTH_LABELS_EN,
     ssfTrendsSectionLabel: 'SF Trends',
@@ -255,9 +257,9 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     statMean: (value) => `Media ${value}`,
     statPeak: (value) => `Máximo ${value}`,
     statPm25: (value) => `PM2.5 ${value} µg/m³`,
-    percentileCleanestDay: (percentile) => `${percentile}% de los días más limpios`,
-    percentileCleanestMonth: (percentile) => `${percentile}% de los meses más limpios`,
-    percentileCleanestYear: (percentile) => `${percentile}% de los años más limpios`,
+    percentileCleanestDay: (percentile) => `${percentile}% de los días fueron igual de limpios o más`,
+    percentileCleanestMonth: (percentile) => `${percentile}% de los meses fueron igual de limpios o más`,
+    percentileCleanestYear: (percentile) => `${percentile}% de los años fueron igual de limpios o más`,
     categoryTagLabels: ['Bueno', 'Moderado', 'Sensibles', 'Insalubre', 'Muy insalubre', 'Peligroso'],
     dayLowestAround: (when) => `Esta semana, el nivel más bajo es alrededor de las ${when}.`,
     monthMostSimilar: (month, year) => `Este mes se parece más a ${month} de ${year}.`,
@@ -302,6 +304,7 @@ export const aqiGraphCopy: Record<AppLanguage, AqiGraphCopy> = {
     yearlySectionSub: (year) => `AQI mensual promedio de ${year}.`,
     loadingDailyPm25: 'Cargando PM2.5 diario…',
     noDailyPm25: 'Aún no hay promedios diarios de PM2.5.',
+    noDecadeAverages: 'Aún no hay promedios de la década.',
     previousYear: 'Año anterior',
     monthLabels: MONTH_LABELS_ES,
     ssfTrendsSectionLabel: 'Tendencias de SF',

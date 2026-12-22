@@ -76,9 +76,6 @@ export const AQI_CATEGORY_UPPER_BOUNDS: readonly number[] = AQI_CATEGORY_BANDS.m
 /** Slider / conversion clamp for AQI index (EPA scale tops out at 500). */
 export const AQI_INDEX_MAX = 500;
 
-/** @deprecated Prefer `AQI_INDEX_MAX`. */
-export const EPA_AQI_INDEX_MAX = AQI_INDEX_MAX;
-
 /** Background hex per AQI category — parallel to `PM25_CATEGORY_COLORS`. */
 export const AQI_CATEGORY_COLORS: readonly string[] = AQI_CATEGORY_BANDS.map((b) => b.bg);
 
@@ -185,9 +182,6 @@ export const AQI_HEATMAP_GRADIENT = {
   colors: AQI_CATEGORY_COLORS,
   startPoints: AQI_CATEGORY_LOWER_BOUNDS.map((lo) => lo / AQI_INDEX_MAX),
 } as const;
-
-/** @deprecated Prefer `AQI_HEATMAP_GRADIENT`. */
-export const EPA_AQI_HEATMAP_GRADIENT = AQI_HEATMAP_GRADIENT;
 
 /**
  * AQI index for push reminders - aligns with `aqiMeetsReminderThreshold`.
@@ -296,9 +290,6 @@ export const PM25_GRADIENT_CLAMP_MAX = 325.4;
 
 /** Legend/gradient edges: category edges plus display clamp for the top band. */
 export const PM25_GRADIENT_EDGES: readonly number[] = [...PM25_BREAKPOINT_EDGES, PM25_GRADIENT_CLAMP_MAX];
-
-/** @deprecated Prefer `PM25_GRADIENT_EDGES` or `PM25_BREAKPOINT_EDGES`. */
-export const PM25_AQI_BOUNDS = PM25_GRADIENT_EDGES;
 
 /** Background hex per PM2.5 category — parallel to `AQI_CATEGORY_COLORS`. */
 export const PM25_CATEGORY_COLORS: readonly string[] = PM25_CATEGORY_BANDS.map((b) => b.bg);

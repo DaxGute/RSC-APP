@@ -1,7 +1,8 @@
 /**
- * Ordinary-kriging PM2.5 surface over the SSF bbox from sensor points.
- * Variogram fitting, per-cell kriging, heatmap grid resolution, and the shared
- * resolver used by `KrigingHeatmapLayer`, tap sampling, and the model projection overlay.
+ * PM2.5 surface over the SSF bbox from sensor points.
+ * Fits an exponential variogram, runs local ordinary kriging, then pins, blends,
+ * and clamps values near sensors. `resolveHeatmapGridRows` is shared by the heatmap,
+ * tap sampling, and the projection overlay.
  */
 
 import type { CurrentKrigingRow } from '../shell/supabase';

@@ -5,7 +5,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { registerRootComponent } from 'expo';
 import App from './App';
 
-// Keep splash visible until App hides it after fonts/data are ready.
-void SplashScreen.preventAutoHideAsync().catch(() => {});
+// Keep the native splash up until the map loading overlay has painted.
+void SplashScreen.preventAutoHideAsync().catch((err) => {
+  console.error('[SplashScreen.preventAutoHideAsync]', err);
+});
 
 registerRootComponent(App);

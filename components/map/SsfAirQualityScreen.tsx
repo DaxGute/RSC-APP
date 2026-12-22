@@ -11,7 +11,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Linking,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -55,6 +57,7 @@ import { TIME_RANGE_GRAPH_BOTTOM_INSET, TimeRangeModule } from './TimeRangeModul
 import { useAppLanguage } from '../../contexts/LanguageProvider';
 import {
   formatMapScrubMonthDate,
+  hourTickLabel,
   mapScreenContent,
   monthAbbrForChart,
 } from '../../lib/map/mapScreenContent';
@@ -74,7 +77,7 @@ const DATE_BAR_CORNER_EXTENSION = 16;
 const TIME_SLIDER_SIDE_INSET = 20;
 /** AqiPanel callout sizing for above/below placement and horizontal shift clamping. */
 const CALLOUT_WIDTH = 300;
-/** Compact panel: title, PM2.5 value, and the two sensor cards. 210px was too short and still covered the controls. */
+/** Compact callout height used to keep the card clear of map controls. */
 const CALLOUT_HEIGHT_ESTIMATE = 620;
 const CALLOUT_SCREEN_GUTTER = 12;
 /**
@@ -561,6 +564,22 @@ export function SsfAirQualityScreen({
     setIsSelectingAlertLocation(false);
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isSelectingAlertLocation) {
+        cancelAlertLocationSelection();
+        return true;
+      }
+      if (selected != null) {
+        setSelected(null);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [cancelAlertLocationSelection, isSelectingAlertLocation, selected]);
+
   const reportReminderError = useCallback(
     (error: unknown) => {
       if (error instanceof ReminderPermissionDeniedError) {
@@ -796,12 +815,13 @@ export function SsfAirQualityScreen({
         },
       });
       if (gen !== dayLoadGenRef.current) return;
-      if (res.error) {
-        reportLoadSources([]);
-        return;
-      }
       const purpleAirRows = res.purpleAir ?? [];
       const clarityRows = res.clarity ?? [];
+      if (res.error && purpleAirRows.length === 0 && clarityRows.length === 0) {
+        reportLoadSources([]);
+        Alert.alert(content.historyLoadErrorTitle, content.historyLoadErrorBody);
+        return;
+      }
       onIngestSensorReadings(purpleAirRows, clarityRows);
       storeDayBundles(purpleAirRows, clarityRows);
       const series = buildAverageAqiTimeseriesFromFeeds(purpleAirRows, clarityRows).filter(
@@ -818,6 +838,8 @@ export function SsfAirQualityScreen({
   }, [
     applyCachedDay,
     applyTodayImmediately,
+    content.historyLoadErrorBody,
+    content.historyLoadErrorTitle,
     loadCoverOpaque,
     onIngestSensorReadings,
     readyDayLoad,
@@ -929,6 +951,7 @@ export function SsfAirQualityScreen({
       if (gen !== monthLoadGenRef.current) return;
       if (dailyRes.error && sensorRes.error) {
         reportLoadSources([]);
+        Alert.alert(content.historyLoadErrorTitle, content.historyLoadErrorBody);
         return;
       }
       const rows = dailyRes.data ?? [];
@@ -943,6 +966,8 @@ export function SsfAirQualityScreen({
       setReadyMonthLoad({ gen, label: picked, rows });
     })();
   }, [
+    content.historyLoadErrorBody,
+    content.historyLoadErrorTitle,
     onIngestDailySnapshots,
     onIngestSensorReadings,
     readyMonthLoad,
@@ -1012,14 +1037,21 @@ export function SsfAirQualityScreen({
   const chartData = useMemo(() => {
     if (timeFilterMode === 'Day' && selectedDayLabel === 'Today') {
       const slots = generateRolling24hHourlySlotIsos(averageAqiTimeseries);
-      return buildHourlyTimelineChart(slots, averageAqiTimeseries, selectedTimeIsoForUi);
+      return buildHourlyTimelineChart(slots, averageAqiTimeseries, selectedTimeIsoForUi, (hour) =>
+        hourTickLabel(hour, language),
+      );
     }
 
     if (timeFilterMode === 'Day' && selectedDayLabel !== 'Today') {
       const offset = dayOffsetFromRelativeLabel(selectedDayLabel);
       const slots =
         offset == null ? [] : generateLocalCalendarDayHourlySlotIsos(localDayBoundsForOffset(offset).dayKey);
-      return buildHourlyTimelineChart(slots, pastDayAverageAqiTimeseries, selectedTimeIsoForUi);
+      return buildHourlyTimelineChart(
+        slots,
+        pastDayAverageAqiTimeseries,
+        selectedTimeIsoForUi,
+        (hour) => hourTickLabel(hour, language),
+      );
     }
 
     if (timeFilterMode === 'Month') {
@@ -1192,11 +1224,12 @@ export function SsfAirQualityScreen({
       : timeFilterMode === 'Month'
         ? content.noDailyReadingSubtitle
         : content.noHourlyReadingSubtitle;
-  const mapSensors = isDayHourlyMode
-    ? mapDisplaySensors
-    : showInsufficientOverlay
-      ? []
+  const mapSensors = showInsufficientOverlay
+    ? []
+    : isDayHourlyMode
+      ? mapDisplaySensors
       : sensors;
+  const heatmapSensors = showInsufficientOverlay ? [] : sensors;
   const mapKriging = showInsufficientOverlay ? [] : kriging;
 
   // Drop any open sensor callout when entering an empty-map state, since the
@@ -1320,7 +1353,7 @@ export function SsfAirQualityScreen({
             <SsfMap
               ref={mapRef}
               sensors={mapSensors}
-              heatmapSensors={sensors}
+              heatmapSensors={heatmapSensors}
               kriging={mapKriging}
               mapRegion={mapRegion}
               onPanelTouch={markPanelTouch}

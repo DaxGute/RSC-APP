@@ -242,7 +242,8 @@ export function smoothPm25Grid3x3(values: number[][]): number[][] {
 
 /**
  * Shift a scalar field by wind displacement (one pass, bilinear sample).
- * Displacement in grid-index units, clamped to maxCells.
+ * Displacement is in grid-index units and clamped to maxCells. Fractional
+ * source indices use fx/fy so the sample sits between neighboring cells.
  */
 export function warpFieldByWind(
   field: number[][],
@@ -267,9 +268,7 @@ export function warpFieldByWind(
   const out: number[][] = [];
   for (let yi = 0; yi < m; yi += 1) {
     const row: number[] = [];
-    const lat = grid.latAsc[yi];
     for (let xi = 0; xi < n; xi += 1) {
-      const lon = grid.lonAsc[xi];
       const srcY = yi - dRow;
       const srcX = xi - dCol;
       if (srcY < 0 || srcY > m - 1 || srcX < 0 || srcX > n - 1) {
@@ -282,19 +281,13 @@ export function warpFieldByWind(
       const x1 = Math.min(x0 + 1, n - 1);
       const fy = srcY - y0;
       const fx = srcX - x0;
-      const lat0 = grid.latAsc[y0];
-      const lat1 = grid.latAsc[y1];
-      const lon0 = grid.lonAsc[x0];
-      const lon1 = grid.lonAsc[x1];
       const v00 = field[y0][x0];
       const v01 = field[y0][x1];
       const v10 = field[y1][x0];
       const v11 = field[y1][x1];
-      const latT = clamp((lat - lat0) / (lat1 - lat0 || 1), 0, 1);
-      const lonT = clamp((lon - lon0) / (lon1 - lon0 || 1), 0, 1);
-      const top = v00 * (1 - lonT) + v01 * lonT;
-      const bottom = v10 * (1 - lonT) + v11 * lonT;
-      row.push(top * (1 - latT) + bottom * latT);
+      const top = v00 * (1 - fx) + v01 * fx;
+      const bottom = v10 * (1 - fx) + v11 * fx;
+      row.push(top * (1 - fy) + bottom * fy);
     }
     out.push(row);
   }

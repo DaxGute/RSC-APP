@@ -253,7 +253,7 @@ export function AqiPanel({
       return { kind: 'oob' as const, lat, lon };
     }
     if (error) {
-      return { kind: 'msg' as const, msg: content.panelLoadDataError(error.message) };
+      return { kind: 'msg' as const, msg: content.panelLoadDataError };
     }
     if (loading && sensors.length === 0 && kriging.length === 0) {
       return { kind: 'msg' as const, msg: content.panelLoadingData };

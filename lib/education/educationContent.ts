@@ -150,10 +150,14 @@ export const pmSourceIllustrationA11y: Record<AppLanguage, string> = {
   es: 'Una fábrica, un Toyota Celica y un incendio forestal. El humo sale de cada uno, se junta en una nube y se disipa.',
 };
 
-export function buildEducationFeedbackMailto(): string {
-  const subject = encodeURIComponent('Rise South City Feedback');
+export function buildEducationFeedbackMailto(language: AppLanguage = 'en'): string {
+  const subject = encodeURIComponent(
+    language === 'es' ? 'Comentarios sobre Rise South City' : 'Rise South City Feedback',
+  );
   const body = encodeURIComponent(
-    'Hi,\n\nI have feedback about the Rise South City app:\n\n[Your feedback here]\n\n'
+    language === 'es'
+      ? 'Hola,\n\nTengo comentarios sobre la app Rise South City:\n\n[Escribe tus comentarios aquí]\n\n'
+      : 'Hi,\n\nI have feedback about the Rise South City app:\n\n[Your feedback here]\n\n',
   );
   return `mailto:${EDUCATION_FEEDBACK_EMAIL}?subject=${subject}&body=${body}`;
 }
@@ -246,7 +250,7 @@ export type EducationCopy = {
   footerFeedbackOkButton: string;
 };
 
-/** English and Spanish Education tab content; consumed via `useLanguage().t.education`. */
+/** English and Spanish Education tab content. */
 export const educationCopy: Record<AppLanguage, EducationCopy> = {
   en: {
     pageTitle: 'Education',
@@ -357,8 +361,8 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
       outcomeLabels: {
         childhoodAsthma: 'Childhood Asthma Incidence',
         hypertension: 'Hypertension Incidence',
-        lungCancer: 'Lung cancer Incidence',
-        heartAttack: 'Heart attack Incidence',
+        lungCancer: 'Lung Cancer Incidence',
+        heartAttack: 'Heart Attack Incidence',
         naturalMortality: 'Natural-cause Mortality',
       },
       cityLabels: {
@@ -510,7 +514,7 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
       'Del estudio HRAPIE-2 de la OMS. Estas cifras son el efecto del promedio de PM2.5 a lo largo de un año.',
     healthExplorer: {
       outcomeLabels: {
-        childhoodAsthma: 'Incidencia de Asma infantil',
+        childhoodAsthma: 'Incidencia de asma infantil',
         hypertension: 'Incidencia de hipertensión',
         lungCancer: 'Incidencia de cáncer de pulmón',
         heartAttack: 'Incidencia de infarto',
@@ -519,7 +523,7 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
       cityLabels: {
         honolulu: 'Honolulu',
         losAngeles: 'Los Ángeles',
-        mexicoCity: 'México',
+        mexicoCity: 'Ciudad de México',
         beijing: 'Pekín',
         cairo: 'El Cairo',
         hanoi: 'Hanói',
@@ -547,7 +551,7 @@ export const educationCopy: Record<AppLanguage, EducationCopy> = {
     footerFeedbackFallbackMessage:
       'No se pudo abrir el correo en este dispositivo. Envía tus comentarios a {email}.',
     footerFeedbackCopyButton: 'Compartir correo',
-    footerFeedbackOkButton: 'OK',
+    footerFeedbackOkButton: 'Aceptar',
   },
 };
 

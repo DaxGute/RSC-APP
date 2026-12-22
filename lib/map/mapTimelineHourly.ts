@@ -55,17 +55,23 @@ export function rollingTodayQueryFromMs(nowMs = Date.now()): number {
   return rollingTodayWindowStartMs(nowMs) - TIMELINE_EDGE_BUFFER_MS;
 }
 
-const DAY_SCRUBBER_TICK_TARGETS: Array<{ hour: number; label: string }> = [
-  { hour: 6, label: '6a' },
-  { hour: 0, label: '12a' },
-  { hour: 18, label: '6p' },
-  { hour: 12, label: '12p' },
-];
+const DAY_SCRUBBER_TICK_HOURS = [6, 0, 18, 12] as const;
 
-function dayScrubberTicks(slotIsos: string[]): TimelineChartTick[] {
+function defaultDayScrubberTickLabel(hour: number): string {
+  if (hour === 0) return '12a';
+  if (hour === 12) return '12p';
+  if (hour < 12) return `${hour}a`;
+  return `${hour - 12}p`;
+}
+
+function dayScrubberTicks(
+  slotIsos: string[],
+  labelForHour: (hour: number) => string = defaultDayScrubberTickLabel,
+): TimelineChartTick[] {
   if (slotIsos.length === 0) return [];
   const n = Math.max(1, slotIsos.length);
-  return DAY_SCRUBBER_TICK_TARGETS.map(({ hour, label }) => {
+  return DAY_SCRUBBER_TICK_HOURS.map((hour) => {
+    const label = labelForHour(hour);
     let bestIdx = 0;
     let bestDist = Number.POSITIVE_INFINITY;
     for (let i = 0; i < slotIsos.length; i += 1) {
@@ -183,6 +189,7 @@ export function buildHourlyTimelineChart(
   slotIsos: string[],
   averagePairs: AvgAqiPair[],
   selectedTimeIso: string | null,
+  labelForHour?: (hour: number) => string,
 ): TimelineChart {
   const sortedSlots = [...slotIsos]
     .filter((iso) => Number.isFinite(new Date(iso).getTime()))
@@ -199,7 +206,7 @@ export function buildHourlyTimelineChart(
     };
   });
 
-  const ticks = dayScrubberTicks(sortedSlots);
+  const ticks = dayScrubberTicks(sortedSlots, labelForHour);
 
   const selectedIndex =
     selectedTimeIso && sortedSlots.length > 0

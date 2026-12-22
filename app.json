@@ -9,9 +9,10 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/rise-south-city-logo.png",
+      "image": "./assets/splash-logo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#fbf7fb",
+      "imageWidth": 164
     },
     "ios": {
       "supportsTablet": true,
@@ -37,6 +38,7 @@
     },
     "plugins": [
       "expo-dev-client",
+      "expo-font",
       [
         "expo-notifications",
         {
@@ -48,9 +50,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/rise-south-city-logo.png",
+          "image": "./assets/splash-logo.png",
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#fbf7fb",
+          "imageWidth": 164
         }
       ],
       "@rnmapbox/maps",

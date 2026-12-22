@@ -47,6 +47,7 @@ import { useAppLanguage } from '../../contexts/LanguageProvider';
 import type { AppLanguage } from '../../contexts/appLanguage';
 import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../shell/GlobalLanguageSwitch';
 import { aqiGraphCopy, type AqiGraphCopy } from '../../lib/graph/aqiGraphContent';
+import { hourTickLabel } from '../../lib/map/mapScreenContent';
 import { educationTheme } from '../../lib/education/educationContent';
 
 type AqiGraphScreenProps = {
@@ -109,11 +110,8 @@ function aqiCategoryAxisMax(peak: number): number {
   return 500;
 }
 
-function formatHourLabel(hour: number): string {
-  if (hour === 0) return '12a';
-  if (hour === 12) return '12p';
-  if (hour < 12) return `${hour}a`;
-  return `${hour - 12}p`;
+function formatHourLabel(hour: number, language: AppLanguage): string {
+  return hourTickLabel(hour, language);
 }
 
 function formatHourSpoken(hour: number, language: AppLanguage): string {
@@ -852,9 +850,11 @@ export function AqiGraphScreen({
     void (async () => {
       const res = await fetchSensorReadingsBetweenRecordedTimes(fromIso, toIso);
       if (cancelled) return;
-      if (!res.error) {
-        setHistoryPurpleAir(res.purpleAir ?? []);
-        setHistoryClarity(res.clarity ?? []);
+      const purpleAirRows = res.purpleAir ?? [];
+      const clarityRows = res.clarity ?? [];
+      if (!res.error || purpleAirRows.length > 0 || clarityRows.length > 0) {
+        setHistoryPurpleAir(purpleAirRows);
+        setHistoryClarity(clarityRows);
       }
       setHistoryLoading(false);
     })();
@@ -1023,7 +1023,7 @@ export function AqiGraphScreen({
     const day: AxisLabel[] = [0, 6, 12, 18].map((hour) => ({
       key: `h-${hour}`,
       position: linePosition(hour, 24),
-      text: formatHourLabel(hour),
+      text: formatHourLabel(hour, language),
     }));
     const monthLast = monthSeries.length - 1;
     const rolling = monthKey === PAST_30_DAYS;
@@ -1061,7 +1061,7 @@ export function AqiGraphScreen({
       text: point.key.slice(2),
     }));
     return [day, month, year, decade];
-  }, [copy.monthLabels, decadeSeries, monthKey, monthSeries, yearSeries, yearView]);
+  }, [copy.monthLabels, decadeSeries, language, monthKey, monthSeries, yearSeries, yearView]);
 
   const foundMonth = yearSeries.findIndex((point) => point.key === monthKey);
   const monthIndexOnYear = foundMonth >= 0 ? foundMonth : Math.max(0, yearSeries.length - 1);
@@ -1352,7 +1352,13 @@ export function AqiGraphScreen({
               </View>
             ) : !activeHasData ? (
               <Text style={styles.emptyText}>
-                {page === 0 ? copy.noRollingAverages : page === 2 ? copy.noDailyPm25 : copy.noDailyAveragesMonth}
+                {page === 0
+                  ? copy.noRollingAverages
+                  : page === 2
+                    ? copy.noDailyPm25
+                    : page === 3
+                      ? copy.noDecadeAverages
+                      : copy.noDailyAveragesMonth}
               </Text>
             ) : (
               <View style={styles.chartBlock}>

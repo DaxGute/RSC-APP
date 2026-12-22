@@ -158,10 +158,6 @@ const supabaseKey = resolveSupabasePublicKey({
   EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
 });
 
-console.log('SUPABASE_URL present:', !!SUPABASE_URL);
-console.log('SUPABASE_KEY present:', supabaseKey.present);
-console.log('SUPABASE_KEY source:', supabaseKey.source);
-
 if (!SUPABASE_URL || !supabaseKey.key) {
   console.error('Missing Supabase env vars at startup', {
     hasUrl: !!SUPABASE_URL,
@@ -189,23 +185,18 @@ export async function ensureAnonymousSession(): Promise<User> {
   const { data: sessionData } = await supabase.auth.getSession();
 
   if (sessionData.session?.user) {
-    console.log('existing session:', sessionData.session.user.id);
     return sessionData.session.user;
   }
 
-  console.log('no session, signing in anonymously');
-
   const { data, error } = await supabase.auth.signInAnonymously();
   if (error) {
-    console.error('anon sign-in failed', error);
+    console.error('Anonymous sign-in failed', error);
     throw error;
   }
 
   if (!data.user) {
     throw new Error('Anonymous sign-in returned no user');
   }
-
-  console.log('new anon user:', data.user.id);
 
   return data.user;
 }
