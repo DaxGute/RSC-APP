@@ -1,11 +1,17 @@
 const fs = require('fs');
 const path = require('path');
-const { withAndroidManifest, withAppBuildGradle, withGradleProperties } = require('@expo/config-plugins');
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withGradleProperties,
+  withSettingsGradle,
+} = require('@expo/config-plugins');
 
 /**
  * Permissions this app does not use.
  * Location comes from Mapbox. Microphone and audio settings come from the
- * unused expo-av module. Draw-over-apps comes from expo-dev-client. Legacy
+ * unused expo-av module. Draw-over-apps comes from expo-dev-client in local
+ * development builds. Production Android excludes that package. Legacy
  * storage is unused. tools:node="remove" strips them from library merges too.
  * iOS drops the microphone usage string because expo-av is no longer a dependency.
  * Notification, vibrate, internet, and boot-completed stay.
@@ -64,6 +70,31 @@ function ensureMailtoQuery(manifest) {
     });
   }
   manifest.queries = queries;
+}
+
+function isProductionAndroidBuild() {
+  const profile = process.env.EAS_BUILD_PROFILE;
+  return (
+    process.env.RSC_PRODUCTION_BUILD === '1' ||
+    profile === 'production' ||
+    profile === 'preview'
+  );
+}
+
+/** Production prebuild still sees expo-dev-client in node_modules, which adds exp+slug. */
+function withProductionStripDevClientScheme(config) {
+  if (!isProductionAndroidBuild()) return config;
+  return withAndroidManifest(config, (exported) => {
+    const application = exported.modResults.manifest.application?.[0];
+    const activities = application?.activity ?? [];
+    for (const activity of activities) {
+      activity['intent-filter'] = (activity['intent-filter'] ?? []).filter((filter) => {
+        const schemes = (filter.data ?? []).map((item) => item.$?.['android:scheme']);
+        return !schemes.some((scheme) => typeof scheme === 'string' && scheme.startsWith('exp+'));
+      });
+    }
+    return exported;
+  });
 }
 
 function withBlockedLocationPermissions(config) {
@@ -176,6 +207,88 @@ function setGradleProperty(modResults, key, value) {
 }
 
 /**
+ * Expo's Android autolinking exclude flag is broken in this SDK: Gradle joins
+ * package names into one --exclude argument, so the CLI never matches them.
+ * Autolinking reads exclude from package.json, so production Gradle writes the
+ * Android exclude list for the whole build, then restores the original file.
+ * Restoring immediately after settings evaluation is too early: later tasks such
+ * as :expo:generatePackagesList would see the development package list again.
+ * Local debug builds leave package.json unchanged and keep expo-dev-client.
+ */
+function withProductionAndroidAutolinking(config) {
+  return withSettingsGradle(config, (exported) => {
+    const marker = '// rsc-production-android-autolinking';
+    if (exported.modResults.contents.includes(marker)) {
+      let contents = exported.modResults.contents.replace(
+        /if \(rscProductionAndroid\) \{\n  rscPackageJsonFile\.write\(rscOriginalPackageJson, "UTF-8"\)\n\}\n\n(?=rootProject\.name)/,
+        '',
+      );
+      if (!contents.includes('gradle.buildFinished')) {
+        contents = `${contents.trimEnd()}
+gradle.buildFinished {
+  if (rscProductionAndroid) {
+    rscPackageJsonFile.write(rscOriginalPackageJson, "UTF-8")
+  }
+}
+`;
+      }
+      exported.modResults.contents = contents;
+      return exported;
+    }
+
+    const inject = `${marker}
+def rscProductionAndroid = System.getenv("RSC_PRODUCTION_BUILD") == "1" || System.getenv("EAS_BUILD_PROFILE") == "production" || System.getenv("EAS_BUILD_PROFILE") == "preview"
+def rscPackageJsonFile = new File(rootDir, "../package.json")
+def rscOriginalPackageJson = rscPackageJsonFile.getText("UTF-8")
+if (rscProductionAndroid) {
+  def rscPatch = ["node", "-e", '''
+    const fs = require("fs");
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+    pkg.expo = pkg.expo || {};
+    pkg.expo.autolinking = {
+      android: {
+        exclude: [
+          "expo-dev-client",
+          "expo-dev-launcher",
+          "expo-dev-menu",
+          "expo-dev-menu-interface",
+        ],
+      },
+    };
+    fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\\\\n");
+  '''].execute(null, new File(rootDir, ".."))
+  rscPatch.waitFor()
+  if (rscPatch.exitValue() != 0) {
+    rscPackageJsonFile.write(rscOriginalPackageJson, "UTF-8")
+    throw new GradleException("Failed to exclude development-only Android packages: " + rscPatch.err.text)
+  }
+}
+
+`;
+
+    const restore = `
+gradle.buildFinished {
+  if (rscProductionAndroid) {
+    rscPackageJsonFile.write(rscOriginalPackageJson, "UTF-8")
+  }
+}
+`;
+
+    let contents = exported.modResults.contents;
+    if (!contents.includes('expoAutolinking.useExpoModules()')) {
+      throw new Error('android/settings.gradle is missing expoAutolinking.useExpoModules().');
+    }
+    contents = contents.replace(
+      'extensions.configure(com.facebook.react.ReactSettingsExtension)',
+      `${inject}extensions.configure(com.facebook.react.ReactSettingsExtension)`,
+    );
+    contents = `${contents.trimEnd()}\n${restore}\n`;
+    exported.modResults.contents = contents;
+    return exported;
+  });
+}
+
+/**
  * Keep Gradle inside this machine's 16 GB RAM budget and ship ABIs the
  * emulator (x86_64) and a typical phone (arm64-v8a) can both install.
  */
@@ -183,6 +296,8 @@ function withAndroidBuild(config) {
   config = withOptionalGoogleServices(config);
   config = withGoogleServicesAppClasspath(config);
   config = withBlockedLocationPermissions(config);
+  config = withProductionStripDevClientScheme(config);
+  config = withProductionAndroidAutolinking(config);
   return withGradleProperties(config, (exported) => {
     setGradleProperty(
       exported.modResults,

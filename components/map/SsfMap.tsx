@@ -59,6 +59,8 @@ export type MapScaleActionsProps = {
   canZoomOut?: boolean;
   /** When set, used instead of safe-area-based top offset (nested map panels). */
   overlayTop?: number;
+  /** Reports the Alert pill width so the Mapbox logo can sit beside it. */
+  onAlertWidthChange?: (width: number) => void;
 };
 
 /** Alert pill matches the language toggle. Zoom is that same pill turned on its side. */
@@ -73,6 +75,7 @@ export function MapScaleActions({
   canZoomIn = true,
   canZoomOut = true,
   overlayTop,
+  onAlertWidthChange,
 }: MapScaleActionsProps) {
   const { language } = useAppLanguage();
   const content = mapScreenContent[language];
@@ -104,6 +107,7 @@ export function MapScaleActions({
             setAlertBox((prev) =>
               prev && prev.width === width && prev.height === height ? prev : { width, height },
             );
+            onAlertWidthChange?.(width);
           }}
           style={({ pressed }) => [scaleStyles.actionBtn, pressed && scaleStyles.actionBtnPressed]}
           accessibilityRole="button"

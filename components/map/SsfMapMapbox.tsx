@@ -15,6 +15,7 @@ import {
 import Mapbox from '@rnmapbox/maps';
 import type { FeatureCollection, Point } from 'geojson';
 import { Animated, LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import type { CurrentKrigingRow } from '../../lib/shell/supabase';
@@ -32,6 +33,12 @@ import {
   type SensorPoint,
 } from '../../lib/map/sensorTypes';
 import { KrigingHeatmapLayer } from './KrigingHeatmapLayer';
+import {
+  MAP_CHROME_SIDE_INSET,
+  mapAttributionPosition,
+  mapChromeTop,
+  mapLogoPosition,
+} from '../../lib/map/mapboxOrnaments';
 
 /**
  * Compact callout height used only to flip a card that would leave the map.
@@ -75,6 +82,8 @@ export type SsfMapProps = {
   isPanelTouchLocked?: () => boolean;
   /** Fired when zoom limits change so the screen can drive MapScaleActions. */
   onZoomStateChange?: (state: { canZoomIn: boolean; canZoomOut: boolean }) => void;
+  /** Left edge of the Mapbox logo; defaults to the map inset when Alert is hidden. */
+  logoLeft?: number;
 };
 
 /** Imperative API for alert focus, post-selection camera fly-to, and zoom. */
@@ -142,9 +151,14 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
     onPanelTouch,
     isPanelTouchLocked,
     onZoomStateChange,
+    logoLeft = MAP_CHROME_SIDE_INSET,
   },
   ref,
 ) {
+  const insets = useSafeAreaInsets();
+  const chromeTop = mapChromeTop(insets.top);
+  const logoPosition = mapLogoPosition(chromeTop, logoLeft);
+  const attributionPosition = mapAttributionPosition(chromeTop);
   const mapLayoutReadyRef = useRef(false);
   const [mapLayoutReady, setMapLayoutReady] = useState(false);
   const mapViewRef = useRef<Mapbox.MapView>(null);
@@ -502,8 +516,12 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
         style={styles.map}
         styleURL={Mapbox.StyleURL.Street}
         compassEnabled={false}
-        logoEnabled={false}
-        attributionEnabled={false}
+        // Hidden compass still stacks at top-right and would ignore the info button's top margin.
+        compassPosition={{ bottom: 8, left: 8 }}
+        logoEnabled
+        attributionEnabled
+        logoPosition={logoPosition}
+        attributionPosition={attributionPosition}
         scaleBarEnabled={false}
         rotateEnabled={false}
         pitchEnabled={false}

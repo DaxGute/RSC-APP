@@ -50,6 +50,7 @@ import { AlertLocationSelectionBanner } from './panel/AlertLocationSelectionBann
 import { AqiPanel } from './panel/AqiPanel';
 import { MAP_DATE_FILTER_BAR_HEIGHT, MapTimeFilterBar } from './MapTimeFilterBar';
 import { MapScaleActions, SsfMap, type SsfMapHandle } from './SsfMap';
+import { logoLeftAfterAlert, MAP_CHROME_SIDE_INSET } from '../../lib/map/mapboxOrnaments';
 import { TIME_RANGE_GRAPH_BOTTOM_INSET, TimeRangeModule } from './TimeRangeModule';
 import { useAppLanguage } from '../../contexts/LanguageProvider';
 import {
@@ -350,6 +351,7 @@ export function SsfAirQualityScreen({
   const [openReminderModalSignal, setOpenReminderModalSignal] = useState(0);
   /** Alert button with no saved pin: user must tap map; next tap sets coords and opens reminder modal. */
   const [isSelectingAlertLocation, setIsSelectingAlertLocation] = useState(false);
+  const [alertButtonWidth, setAlertButtonWidth] = useState(0);
   const pendingOpenReminderRef = useRef(false);
   const isSelectingAlertLocationRef = useRef(false);
 
@@ -1324,6 +1326,11 @@ export function SsfAirQualityScreen({
               onPanelTouch={markPanelTouch}
               isPanelTouchLocked={isPanelTouchLocked}
               onZoomStateChange={setMapZoomState}
+              logoLeft={
+                isSelectingAlertLocation
+                  ? MAP_CHROME_SIDE_INSET
+                  : logoLeftAfterAlert(alertButtonWidth > 0 ? alertButtonWidth : 84)
+              }
               selected={selected ? { latitude: selected.lat, longitude: selected.lon } : null}
               selectedCalloutPlacement={selectedCalloutPlacement}
               selectedCalloutShiftX={selectedCalloutShiftX}
@@ -1400,6 +1407,7 @@ export function SsfAirQualityScreen({
                 onZoomOut={() => mapRef.current?.zoomOut()}
                 canZoomIn={mapZoomState.canZoomIn}
                 canZoomOut={mapZoomState.canZoomOut}
+                onAlertWidthChange={setAlertButtonWidth}
               />
             ) : null}
             {showInsufficientOverlay ? (

@@ -4,6 +4,36 @@ const appJson = require('./app.json');
 const googleServicesFile =
   process.env.GOOGLE_SERVICES_JSON ?? appJson.expo.android?.googleServicesFile;
 
+/**
+ * Production and preview Android builds must not ship expo-dev-client.
+ * That package pulls expo-dev-launcher, which depends on ML Kit barcode scanning.
+ * Local `expo run:android` and EAS development builds keep the dev client.
+ */
+function isProductionAndroidBuild() {
+  const profile = process.env.EAS_BUILD_PROFILE;
+  return (
+    process.env.RSC_PRODUCTION_BUILD === '1' ||
+    profile === 'production' ||
+    profile === 'preview'
+  );
+}
+
+const DEV_CLIENT_PACKAGES = [
+  'expo-dev-client',
+  'expo-dev-launcher',
+  'expo-dev-menu',
+  'expo-dev-menu-interface',
+];
+
+function withoutDevClientPlugin(plugins) {
+  return (plugins ?? []).filter((plugin) => {
+    const name = Array.isArray(plugin) ? plugin[0] : plugin;
+    return name !== 'expo-dev-client';
+  });
+}
+
+const productionAndroid = isProductionAndroidBuild();
+
 module.exports = {
   expo: {
     ...appJson.expo,
@@ -11,5 +41,15 @@ module.exports = {
       ...appJson.expo.android,
       googleServicesFile,
     },
+    plugins: productionAndroid
+      ? withoutDevClientPlugin(appJson.expo.plugins)
+      : appJson.expo.plugins,
+    autolinking: productionAndroid
+      ? {
+          android: {
+            exclude: DEV_CLIENT_PACKAGES,
+          },
+        }
+      : appJson.expo.autolinking,
   },
 };

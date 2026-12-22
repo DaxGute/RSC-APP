@@ -10,6 +10,7 @@ import {
   InteractionManager,
   LayoutChangeEvent,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,7 +20,17 @@ import {
 import Mapbox from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GLOBAL_LANGUAGE_SWITCH_CLEARANCE } from '../../shell/GlobalLanguageSwitch';
+import {
+  GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
+  GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT,
+} from '../../shell/GlobalLanguageSwitch';
+import {
+  MAP_CHROME_GAP,
+  MAP_CHROME_SIDE_INSET,
+  MAPBOX_INFO_VIEW_HEIGHT,
+  MAPBOX_LOGO_HEIGHT,
+  ornamentTopAlignedWithChrome,
+} from '../../../lib/map/mapboxOrnaments';
 
 import { useAppLanguage } from '../../../contexts/LanguageProvider';
 import { KrigingHeatmapLayer } from '../KrigingHeatmapLayer';
@@ -455,8 +466,20 @@ export function ModelProjectionMap({
               style={styles.map}
               styleURL={Mapbox.StyleURL.Street}
               compassEnabled={false}
-              logoEnabled={false}
-              attributionEnabled={false}
+              compassPosition={{ bottom: 8, left: 8 }}
+              logoEnabled
+              attributionEnabled
+              logoPosition={{
+                top: ornamentTopAlignedWithChrome(8, MAPBOX_LOGO_HEIGHT),
+                left: MAP_CHROME_SIDE_INSET + GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT + MAP_CHROME_GAP,
+              }}
+              attributionPosition={{
+                top: ornamentTopAlignedWithChrome(
+                  8,
+                  Platform.OS === 'ios' ? MAPBOX_INFO_VIEW_HEIGHT : MAPBOX_LOGO_HEIGHT,
+                ),
+                right: MAP_CHROME_SIDE_INSET,
+              }}
               scaleBarEnabled={false}
               rotateEnabled={false}
               pitchEnabled={false}
