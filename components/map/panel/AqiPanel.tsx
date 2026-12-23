@@ -68,7 +68,9 @@ export function computeSsfSelection(
 
   const sharedRows = resolveHeatmapGridRows({ kriging, sensors });
   const sharedGrid = rowsToPm25Grid2D(sharedRows);
-  const predPm25: number | null = sharedGrid ? samplePm25AtLonLat(lat0, lon0, sharedGrid) : null;
+  const sampled = sharedGrid ? samplePm25AtLonLat(lat0, lon0, sharedGrid) : null;
+  // Contours clamp sub-zero kriging into Good. Keep the tap on that same scale.
+  const predPm25: number | null = sampled == null ? null : Math.max(0, sampled);
   const predPm25Category = pm25BreakpointCategory(predPm25);
 
   return { predPm25, predPm25Category, closest };
@@ -251,7 +253,7 @@ export function AqiPanel({
       return { kind: 'oob' as const, lat, lon };
     }
     if (error) {
-      return { kind: 'msg' as const, msg: content.panelLoadDataError(error.message) };
+      return { kind: 'msg' as const, msg: content.panelLoadDataError };
     }
     if (loading && sensors.length === 0 && kriging.length === 0) {
       return { kind: 'msg' as const, msg: content.panelLoadingData };
@@ -336,7 +338,7 @@ export function AqiPanel({
         {compact ? (
           <>
             <View style={styles.sheetTitleRow}>
-              <Text style={styles.sheetTitle} numberOfLines={1}>
+              <Text style={styles.sheetTitle} numberOfLines={2}>
                 {sheetPanelTitle(panel, content)}
               </Text>
               <View style={styles.sheetTitleActions}>
@@ -816,6 +818,7 @@ function CompactPanelBody({
               day: 'numeric',
               hour: 'numeric',
               minute: '2-digit',
+              timeZone: 'America/Los_Angeles',
             }),
           )}
         </Text>

@@ -5,7 +5,7 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,15 +15,18 @@ import { AqiGraphScreen } from './components/graph/AqiGraphScreen';
 import { EducationHubScreen } from './components/education/EducationHubScreen';
 import { GlobalLanguageSwitch } from './components/shell/GlobalLanguageSwitch';
 import { InitialLoadSplash } from './components/shell/InitialLoadSplash';
+import { useMapLoadCover } from './components/shell/useMapLoadCover';
+import { type MapLoadSource } from './lib/shell/mapLoadActivity';
 import { ModelProjectionMap } from './components/map/projection/ModelProjectionMap';
 import { SsfAirQualityScreen } from './components/map/SsfAirQualityScreen';
 import { regionFromSensorData } from './lib/map/mapRegionFromData';
-import { LanguageProvider } from './contexts/LanguageProvider';
+import { LanguageProvider, useAppLanguage } from './contexts/LanguageProvider';
+import { useAqiNotificationOpen } from './hooks/useAqiNotificationOpen';
 import { useSsfAirQuality } from './hooks/useSsfAirQuality';
 import { ensureAnonymousSession } from './lib/shell/supabase';
 
 /** Space reserved above the floating root tab bar (tab pane bottom inset). */
-const ROOT_TAB_BAR_RESERVED_HEIGHT = 78;
+const ROOT_TAB_BAR_RESERVED_HEIGHT = 62;
 /** Top corner radius on the floating root tab bar. */
 const ROOT_TAB_BAR_TOP_RADIUS = 16;
 
@@ -31,8 +34,24 @@ const ROOT_TAB_BAR_TOP_RADIUS = 16;
 type RootTab = 'map' | 'graph' | 'education';
 
 /** Tab screens, overlay map modal, and tab bar. Requires SafeAreaProvider ancestor. */
+const rootTabA11y = {
+  en: {
+    map: 'Open map tab',
+    graph: 'Open graph tab',
+    education: 'Open education tab',
+  },
+  es: {
+    map: 'Abrir la pestaña del mapa',
+    graph: 'Abrir la pestaña de gráficas',
+    education: 'Abrir la pestaña de educación',
+  },
+} as const;
+
 function AppContent() {
   const insets = useSafeAreaInsets();
+  const { language, isReady: languageReady } = useAppLanguage();
+  const tabA11y = rootTabA11y[language];
+  const notificationOpen = useAqiNotificationOpen();
   const [activeTab, setActiveTab] = useState<RootTab>('map');
   const {
     sensors,
@@ -50,19 +69,91 @@ function AppContent() {
     averageAqiTimeseries,
     purpleAir,
     clarity,
+    loadSources,
+    ingestSensorReadings,
+    ingestDailySnapshots,
   } = useSsfAirQuality();
-  // Splash only on the map tab so graph/education stay usable while data loads.
-  const showMapLoadSplash = activeTab === 'map' && (loading || timelineLoading);
+  const [localLoadSources, setLocalLoadSources] = useState<MapLoadSource[]>([]);
+  const onLocalLoadSources = useCallback((sources: MapLoadSource[]) => {
+    setLocalLoadSources(sources);
+  }, []);
+  // Hold the painted map until the splash is opaque and the next snapshot is ready.
+  const liveMap = useMemo(
+    () => ({
+      sensors,
+      kriging,
+      purpleAir,
+      clarity,
+      loading,
+      error,
+      timelineTimesAsc,
+      timelineIndex,
+      viewingLive,
+      timelineLoading,
+      insufficientData,
+      averageAqiTimeseries,
+    }),
+    [
+      averageAqiTimeseries,
+      clarity,
+      error,
+      insufficientData,
+      kriging,
+      loading,
+      purpleAir,
+      sensors,
+      timelineIndex,
+      timelineLoading,
+      timelineTimesAsc,
+      viewingLive,
+    ],
+  );
+  const mapBusy = loading || timelineLoading || localLoadSources.length > 0 || loadSources.length > 0;
+  const { presented, splashVisible, loadCoverOpaque, onSplashFullyShown } = useMapLoadCover({
+    coverOnThisTab: activeTab === 'map',
+    busy: mapBusy,
+    live: liveMap,
+  });
+  const splashSources = localLoadSources.length > 0 ? localLoadSources : loadSources;
+  const nativeSplashHiddenRef = useRef(false);
+  /** Drop the native launch splash once, after the map loading overlay is on screen. */
+  const hideNativeSplash = useCallback(() => {
+    if (nativeSplashHiddenRef.current) return;
+    nativeSplashHiddenRef.current = true;
+    void SplashScreen.hideAsync().catch((err) => {
+      console.error('[SplashScreen.hideAsync]', err);
+    });
+  }, []);
+  const handleSplashFullyShown = useCallback(() => {
+    onSplashFullyShown();
+    hideNativeSplash();
+  }, [hideNativeSplash, onSplashFullyShown]);
   const [modelProjectionOpen, setModelProjectionOpen] = useState(false);
-  const mapRegion = useMemo(() => regionFromSensorData(sensors, kriging), [sensors, kriging]);
   const handleModelProjectionOpenChange = useCallback((open: boolean) => {
     setModelProjectionOpen(open);
   }, []);
+  const mapRegion = useMemo(
+    () => regionFromSensorData(presented.sensors, presented.kriging),
+    [presented.kriging, presented.sensors],
+  );
 
   // Full-screen projection map is map-tab UI; close it when leaving that context.
   useEffect(() => {
     setModelProjectionOpen(false);
   }, [activeTab]);
+
+  // A tapped alert opens the map even if another tab or the projection overlay was showing.
+  useEffect(() => {
+    if (notificationOpen == null) return;
+    setActiveTab('map');
+    setModelProjectionOpen(false);
+  }, [notificationOpen]);
+
+  // If the map overlay never appears, still release the native splash after first paint.
+  useEffect(() => {
+    if (!languageReady) return;
+    if (!splashVisible) hideNativeSplash();
+  }, [hideNativeSplash, languageReady, splashVisible]);
 
   return (
     <View style={styles.appRoot}>
@@ -73,22 +164,27 @@ function AppContent() {
           pointerEvents={activeTab === 'map' ? 'auto' : 'none'}
         >
           <SsfAirQualityScreen
-            sensors={sensors}
-            kriging={kriging}
-            purpleAir={purpleAir}
-            clarity={clarity}
-            loading={loading}
-            error={error}
-            timelineTimesAsc={timelineTimesAsc}
-            timelineIndex={timelineIndex}
+            sensors={presented.sensors}
+            kriging={presented.kriging}
+            purpleAir={presented.purpleAir}
+            clarity={presented.clarity}
+            loading={presented.loading}
+            error={presented.error}
+            timelineTimesAsc={presented.timelineTimesAsc}
+            timelineIndex={presented.timelineIndex}
             onTimelineIndexChange={setTimelineIndex}
             onSelectRecordedTime={selectRecordedTime}
-            viewingLive={viewingLive}
-            timelineLoading={timelineLoading}
-            insufficientData={insufficientData}
-            averageAqiTimeseries={averageAqiTimeseries}
+            viewingLive={presented.viewingLive}
+            timelineLoading={presented.timelineLoading}
+            insufficientData={presented.insufficientData}
+            averageAqiTimeseries={presented.averageAqiTimeseries}
             modelProjectionOpen={modelProjectionOpen}
             onModelProjectionOpenChange={handleModelProjectionOpenChange}
+            loadCoverOpaque={loadCoverOpaque}
+            onLocalLoadSources={onLocalLoadSources}
+            onIngestSensorReadings={ingestSensorReadings}
+            onIngestDailySnapshots={ingestDailySnapshots}
+            notificationOpen={notificationOpen}
           />
         </View>
         <View
@@ -111,73 +207,65 @@ function AppContent() {
           <EducationHubScreen />
         </View>
       </View>
-      <ModelProjectionMap
-        visible={modelProjectionOpen}
-        onClose={() => setModelProjectionOpen(false)}
-        mapKriging={kriging}
-        mapSensors={sensors}
-        mapRegion={mapRegion}
-        timelineTimesAsc={timelineTimesAsc}
-        viewingLive={viewingLive}
-      />
+      {modelProjectionOpen ? (
+        <ModelProjectionMap
+          visible={modelProjectionOpen}
+          onClose={() => setModelProjectionOpen(false)}
+          mapKriging={presented.kriging}
+          mapSensors={presented.sensors}
+          mapRegion={mapRegion}
+          timelineTimesAsc={presented.timelineTimesAsc}
+          viewingLive={presented.viewingLive}
+        />
+      ) : null}
       <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         <Pressable
           onPress={() => setActiveTab('map')}
           style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
           accessibilityRole="button"
-          accessibilityLabel="Open map tab"
+          accessibilityLabel={tabA11y.map}
         >
-          <Ionicons name={activeTab === 'map' ? 'map' : 'map-outline'} size={20} color={activeTab === 'map' ? '#0f172a' : '#64748b'} />
-          <Text style={[styles.tabLabel, activeTab === 'map' && styles.tabLabelActive]}>Map</Text>
+          <Ionicons name={activeTab === 'map' ? 'map' : 'map-outline'} size={22} color={activeTab === 'map' ? '#0f172a' : '#64748b'} />
         </Pressable>
         <Pressable
           onPress={() => setActiveTab('graph')}
           style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
           accessibilityRole="button"
-          accessibilityLabel="Open graph tab"
+          accessibilityLabel={tabA11y.graph}
         >
           <Ionicons
             name={activeTab === 'graph' ? 'bar-chart' : 'bar-chart-outline'}
-            size={20}
+            size={22}
             color={activeTab === 'graph' ? '#0f172a' : '#64748b'}
           />
-          <Text style={[styles.tabLabel, activeTab === 'graph' && styles.tabLabelActive]}>Graph</Text>
         </Pressable>
         <Pressable
           onPress={() => setActiveTab('education')}
           style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
           accessibilityRole="button"
-          accessibilityLabel="Open education tab"
+          accessibilityLabel={tabA11y.education}
         >
           <Ionicons
             name={activeTab === 'education' ? 'school' : 'school-outline'}
-            size={20}
+            size={22}
             color={activeTab === 'education' ? '#0f172a' : '#64748b'}
           />
-          <Text style={[styles.tabLabel, activeTab === 'education' && styles.tabLabelActive]}>Education</Text>
         </Pressable>
       </View>
-      <InitialLoadSplash visible={showMapLoadSplash} />
+      <InitialLoadSplash
+        visible={!languageReady || splashVisible}
+        sources={splashSources}
+        onFullyShown={handleSplashFullyShown}
+      />
     </View>
   );
 }
 
-/** Providers, Supabase anonymous auth, and native splash teardown. */
+/** Providers and Supabase anonymous auth. Native splash is hidden from AppContent. */
 export default function App() {
-  const splashHiddenRef = useRef(false);
-
   useEffect(() => {
     void ensureAnonymousSession().catch((err) => {
       console.error('[ensureAnonymousSession]', err);
-    });
-  }, []);
-
-  // Hide Expo splash once on mount (Strict Mode-safe via ref).
-  useEffect(() => {
-    if (splashHiddenRef.current) return;
-    splashHiddenRef.current = true;
-    void SplashScreen.hideAsync().catch((err) => {
-      console.error('[SplashScreen.hideAsync]', err);
     });
   }, []);
 
@@ -195,8 +283,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  gestureRoot: { flex: 1 },
-  appRoot: { flex: 1, position: 'relative' },
+  gestureRoot: { flex: 1, backgroundColor: '#fbf7fb' },
+  appRoot: { flex: 1, position: 'relative', backgroundColor: '#fbf7fb' },
   screenContainer: {
     flex: 1,
     position: 'relative',
@@ -249,14 +337,5 @@ const styles = StyleSheet.create({
   },
   tabButtonPressed: {
     opacity: 0.86,
-  },
-  tabLabel: {
-    marginTop: 2,
-    fontSize: 12,
-    color: '#64748b',
-    fontWeight: '700',
-  },
-  tabLabelActive: {
-    color: '#0f172a',
   },
 });

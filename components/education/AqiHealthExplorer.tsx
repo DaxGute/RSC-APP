@@ -1,155 +1,162 @@
 /**
- * Interactive AQI slider for the Education tab health section.
+ * Section 3 annual health impact.
  *
- * User scrubs 0–500 on an EPA gradient track; shows category badge, PM2.5 equivalent,
- * literature-backed mortality/ER estimates, and fixed mask/filter efficacy with tappable
- * citation links. Assumptions block is collapsible.
+ * The PM2.5 bar is flush with the left edge of the screen (0 at the top, 50 at the bottom).
+ * Famous-city annual averages, plus South City from the sensor record, sit in light grey
+ * beside it. Health percentages stay in a column on the right.
  */
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Linking,
   PanResponder,
   Pressable,
   StyleSheet,
   Text,
   View,
   type LayoutChangeEvent,
-  type StyleProp,
-  type ViewStyle,
 } from 'react-native';
 
-import { useAppLanguage } from '../../contexts/LanguageProvider';
-import { EPA_AQI_HEATMAP_GRADIENT, EPA_AQI_INDEX_MAX, aqiCategory, aqiToPm25 } from '../../lib/shell/airQualityBreakpoints';
+import { PM25_CATEGORY_BANDS, pm25BreakpointCategory } from '../../lib/shell/airQualityBreakpoints';
+import { fetchDailySensorAqiCalendarRows } from '../../lib/shell/fetchAirQuality';
 import {
-  EDUCATION_HEALTH_CITATION_URLS,
-  EDUCATION_HEALTH_EXPLORER_DEFAULT_AQI,
-  INDOOR_FILTER_CI_HI_PCT,
-  INDOOR_FILTER_CI_LO_PCT,
-  INDOOR_FILTER_EFFICACY_PCT,
-  OUTDOOR_MASK_CI_HI_PCT,
-  OUTDOOR_MASK_CI_LO_PCT,
-  OUTDOOR_MASK_EFFICACY_PCT,
-  educationAqiCategoryLabel,
+  EDUCATION_HEALTH_EXPLORER_DEFAULT_PM25,
+  EDUCATION_HEALTH_EXPLORER_PM25_MAX,
+  EDUCATION_HEALTH_EXPLORER_PM25_MIN,
+  EDUCATION_PAGE_PADDING_H,
+  HRAPIE2_PM25_OUTCOMES,
+  ANNUAL_PM25_CITIES,
+  annualMeanPm25FromDailyRows,
   educationTheme,
-  erVisitRateFromPm25,
   formatHealthImpactCiPct,
   formatHealthImpactPct,
-  mortalityPercentFromInterpolatedPm25,
+  hrapieExcessPercent,
   type EducationHealthExplorerCopy,
 } from '../../lib/education/educationContent';
 
-const THUMB_SIZE = 26;
-const TRACK_HEIGHT = 10;
-/** Touch target taller than the gradient; thumb stays centered on the 10px bar. */
-const TRACK_HIT_HEIGHT = Math.max(THUMB_SIZE, TRACK_HEIGHT + 16) * 2;
-const PROTECTION_COLUMN_SHRINK_PX = 5;
+const TRACK_WIDTH = 18;
+const CALLOUT_HEIGHT = 48;
+const CALLOUT_WIDTH = 104;
+const POINTER_WIDTH = 9;
+/** Covers the bar and the callout so either one can be dragged. */
+const TRACK_HIT_WIDTH = TRACK_WIDTH + POINTER_WIDTH + CALLOUT_WIDTH;
+const LABEL_HEIGHT = 14;
+const LABEL_GAP = 2;
+/** City names start clear of the bar. The callout floats over this column. */
+const LABEL_INSET_LEFT = 34;
+const SCALE_END_RESERVE = 16;
+/** Fallback until the stats column gives the track its height. */
+const TRACK_MIN_HEIGHT = 220;
+
+/** 0 µg/m³ at the top of the track, 50 at the bottom. Green → yellow → orange. */
+const TRACK_COLORS = [
+  PM25_CATEGORY_BANDS[0].bg,
+  PM25_CATEGORY_BANDS[0].bg,
+  PM25_CATEGORY_BANDS[1].bg,
+  PM25_CATEGORY_BANDS[1].bg,
+  PM25_CATEGORY_BANDS[2].bg,
+  PM25_CATEGORY_BANDS[2].bg,
+] as const;
+const TRACK_LOCATIONS = [0, 9 / 50, 9.1 / 50, 35.4 / 50, 35.5 / 50, 1] as const;
 
 function clamp(n: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, n));
 }
 
+type CityMarker = { key: string; label: string; pm25: number; bold?: boolean };
+
+type PlacedCityMarker = CityMarker & { tickY: number; labelTop: number };
+
+/** Stack labels so they stay readable, keeping a tick at each true concentration. */
+function placeCityMarkers(markers: CityMarker[], trackHeight: number): PlacedCityMarker[] {
+  const span = EDUCATION_HEALTH_EXPLORER_PM25_MAX - EDUCATION_HEALTH_EXPLORER_PM25_MIN;
+  if (trackHeight <= 0 || span <= 0) return [];
+  const yOf = (value: number) =>
+    ((value - EDUCATION_HEALTH_EXPLORER_PM25_MIN) / span) * trackHeight;
+  const sorted = [...markers].sort((a, b) => a.pm25 - b.pm25);
+  const placed: PlacedCityMarker[] = [];
+  let nextTop = SCALE_END_RESERVE;
+  const maxTop = Math.max(SCALE_END_RESERVE, trackHeight - SCALE_END_RESERVE - LABEL_HEIGHT);
+  for (const marker of sorted) {
+    const tickY = yOf(marker.pm25);
+    const labelTop = clamp(Math.max(tickY - LABEL_HEIGHT / 2, nextTop), SCALE_END_RESERVE, maxTop);
+    placed.push({ ...marker, tickY, labelTop });
+    nextTop = labelTop + LABEL_HEIGHT + LABEL_GAP;
+  }
+  return placed;
+}
+
 type AqiHealthExplorerProps = {
   copy: EducationHealthExplorerCopy;
-  /** Parent scroll lock while the user scrubs the AQI track. */
+  /** Parent scroll lock while the user scrubs the PM2.5 track. */
   onScrubbingChange?: (scrubbing: boolean) => void;
 };
 
-type ImpactRowProps = {
-  title: string;
-  citationId: number;
-  onCitationPress: (id: number) => void;
-  children: React.ReactNode;
-};
-
-function CitationMarker({ id, onPress }: { id: number; onPress: (id: number) => void }) {
-  return (
-    <Pressable
-      onPress={() => onPress(id)}
-      hitSlop={8}
-      accessibilityRole="link"
-      accessibilityLabel={`Citation ${id}`}
-      accessibilityHint="Opens study"
-    >
-      <Text style={styles.citationMarker}>[{id}]</Text>
-    </Pressable>
-  );
-}
-
-function ImpactColumn({
-  heading,
-  children,
-  style,
-}: {
-  heading: string;
-  children: React.ReactNode;
-  style?: StyleProp<ViewStyle>;
-}) {
-  return (
-    <View style={[styles.impactColumn, style]}>
-      <Text style={styles.sectionHeading} numberOfLines={2}>
-        {heading}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
-function ImpactRow({ title, citationId, onCitationPress, children }: ImpactRowProps) {
-  return (
-    <View style={styles.impactRow}>
-      <View style={styles.impactRowMain}>
-        <View style={styles.labelRow}>
-          <Text style={styles.rowTitle} numberOfLines={2}>
-            {title}
-          </Text>
-          <CitationMarker id={citationId} onPress={onCitationPress} />
-        </View>
-        <View style={styles.impactValues}>{children}</View>
-      </View>
-    </View>
-  );
-}
-
-function ImpactEstimate({
-  children,
-  color,
-  muted,
-}: {
-  children: React.ReactNode;
-  color: string;
-  muted?: boolean;
-}) {
-  return (
-    <Text style={[styles.primaryEstimate, { color }, muted && styles.primaryEstimateMuted]}>{children}</Text>
-  );
-}
-
 export function AqiHealthExplorer({ copy, onScrubbingChange }: AqiHealthExplorerProps) {
-  const { language } = useAppLanguage();
-  const [aqi, setAqi] = useState(EDUCATION_HEALTH_EXPLORER_DEFAULT_AQI);
-  const [assumptionsExpanded, setAssumptionsExpanded] = useState(false);
-  const [trackWidth, setTrackWidth] = useState(0);
-  const trackWidthRef = useRef(0);
-  const trackPageXRef = useRef(0);
+  const [pm25, setPm25] = useState(EDUCATION_HEALTH_EXPLORER_DEFAULT_PM25);
+  const [ssfAnnualPm25, setSsfAnnualPm25] = useState<number | null>(null);
+  const [hrapieExpanded, setHrapieExpanded] = useState(false);
+  const [trackHeight, setTrackHeight] = useState(0);
+  const trackHeightRef = useRef(0);
+  const trackPageYRef = useRef(0);
   const scrubbingRef = useRef(false);
 
-  const category = useMemo(() => aqiCategory(aqi), [aqi]);
-  const categoryLabel = useMemo(() => educationAqiCategoryLabel(aqi, language), [aqi, language]);
-  const pm25 = useMemo(() => aqiToPm25(aqi), [aqi]);
-  const mort = useMemo(() => mortalityPercentFromInterpolatedPm25(pm25), [pm25]);
-  const erErr = useMemo(() => erVisitRateFromPm25(pm25), [pm25]);
+  const category = useMemo(() => pm25BreakpointCategory(pm25), [pm25]);
+  const calloutTextColor = category.bg === '#FFFF00' ? '#111111' : '#ffffff';
 
-  const thumbLeft =
-    trackWidth > 0 ? clamp((aqi / EPA_AQI_INDEX_MAX) * trackWidth - THUMB_SIZE / 2, 0, trackWidth - THUMB_SIZE) : 0;
+  useEffect(() => {
+    let cancelled = false;
+    void fetchDailySensorAqiCalendarRows().then((result) => {
+      if (cancelled || result.data == null) return;
+      const mean = annualMeanPm25FromDailyRows(result.data);
+      if (mean == null) return;
+      setSsfAnnualPm25(
+        clamp(mean, EDUCATION_HEALTH_EXPLORER_PM25_MIN, EDUCATION_HEALTH_EXPLORER_PM25_MAX),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const setAqiFromPageX = useCallback((pageX: number) => {
-    const w = trackWidthRef.current;
-    if (w <= 0) return;
-    const x = pageX - trackPageXRef.current;
-    const ratio = clamp(x / w, 0, 1);
-    setAqi(Math.round(ratio * EPA_AQI_INDEX_MAX));
+  const cityMarkers = useMemo(() => {
+    const markers: CityMarker[] = ANNUAL_PM25_CITIES.map((city) => ({
+      key: city.id,
+      label: `${copy.cityLabels[city.id]} ${city.pm25.toFixed(1)}`,
+      pm25: city.pm25,
+    }));
+    if (ssfAnnualPm25 != null) {
+      markers.push({
+        key: 'ssf',
+        label: `${copy.ssfLabel} ${ssfAnnualPm25.toFixed(1)}`,
+        pm25: ssfAnnualPm25,
+        bold: true,
+      });
+    }
+    return placeCityMarkers(markers, trackHeight);
+  }, [copy.cityLabels, copy.ssfLabel, ssfAnnualPm25, trackHeight]);
+
+  const calloutTravel = Math.max(trackHeight - CALLOUT_HEIGHT, 0);
+  const calloutTop =
+    calloutTravel > 0
+      ? ((pm25 - EDUCATION_HEALTH_EXPLORER_PM25_MIN) /
+          (EDUCATION_HEALTH_EXPLORER_PM25_MAX - EDUCATION_HEALTH_EXPLORER_PM25_MIN)) *
+        calloutTravel
+      : 0;
+  const valueLineTop = calloutTop + CALLOUT_HEIGHT / 2 - 1;
+
+  const setPm25FromPageY = useCallback((pageY: number) => {
+    const h = trackHeightRef.current;
+    const travel = h - CALLOUT_HEIGHT;
+    if (travel <= 0) return;
+    const y = pageY - trackPageYRef.current;
+    const fromTop = clamp(y - CALLOUT_HEIGHT / 2, 0, travel);
+    const ratio = fromTop / travel;
+    const next = Math.round(
+      EDUCATION_HEALTH_EXPLORER_PM25_MIN +
+        ratio * (EDUCATION_HEALTH_EXPLORER_PM25_MAX - EDUCATION_HEALTH_EXPLORER_PM25_MIN),
+    );
+    setPm25(next);
   }, []);
 
   const endScrub = useCallback(() => {
@@ -166,150 +173,120 @@ export function AqiHealthExplorer({ copy, onScrubbingChange }: AqiHealthExplorer
         onStartShouldSetPanResponderCapture: () => true,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (e) => {
-          trackPageXRef.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
+          trackPageYRef.current = e.nativeEvent.pageY - e.nativeEvent.locationY;
           scrubbingRef.current = true;
           onScrubbingChange?.(true);
-          setAqiFromPageX(e.nativeEvent.pageX);
+          setPm25FromPageY(e.nativeEvent.pageY);
         },
-        onPanResponderMove: (e) => setAqiFromPageX(e.nativeEvent.pageX),
+        onPanResponderMove: (e) => setPm25FromPageY(e.nativeEvent.pageY),
         onPanResponderRelease: endScrub,
         onPanResponderTerminate: endScrub,
       }),
-    [endScrub, onScrubbingChange, setAqiFromPageX],
+    [endScrub, onScrubbingChange, setPm25FromPageY],
   );
 
   const onTrackLayout = useCallback((e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    if (w > 0 && w !== trackWidthRef.current) {
-      trackWidthRef.current = w;
-      setTrackWidth(w);
+    const h = e.nativeEvent.layout.height;
+    if (h > 0 && h !== trackHeightRef.current) {
+      trackHeightRef.current = h;
+      setTrackHeight(h);
     }
   }, []);
 
-  const onCitationPress = useCallback((id: number) => {
-    const url = EDUCATION_HEALTH_CITATION_URLS[id];
-    if (!url) return;
-    void Linking.openURL(url).catch(() => {
-      /* ignore */
-    });
-  }, []);
-
-  const pm25Label =
-    pm25 != null ? copy.pm25Equivalent.replace('{value}', pm25.toFixed(1)) : copy.pm25Unknown;
-  const healthColor = educationTheme.healthImpactColor;
-
   return (
     <View style={styles.root}>
-      <View style={[styles.hero, { backgroundColor: `${category.bg}12` }]}>
-        <View style={styles.heroTop}>
-          <Text style={styles.heroAqiValue}>{aqi}</Text>
-          <Text style={styles.heroAqiUnit}>AQI</Text>
-          <View style={[styles.categoryBadge, { backgroundColor: category.bg }]}>
-            <Text style={[styles.categoryBadgeText, { color: category.fg }]} numberOfLines={2}>
-              {categoryLabel}
+      <View style={styles.explorerRow}>
+        <View style={styles.trackSide}>
+          <View
+            style={styles.trackHit}
+            onLayout={onTrackLayout}
+            accessibilityRole="adjustable"
+            accessibilityLabel={`${pm25} ${copy.unitLabel}`}
+            accessibilityValue={{
+              min: EDUCATION_HEALTH_EXPLORER_PM25_MIN,
+              max: EDUCATION_HEALTH_EXPLORER_PM25_MAX,
+              now: pm25,
+            }}
+            {...panResponder.panHandlers}
+          >
+            <LinearGradient
+              pointerEvents="none"
+              colors={TRACK_COLORS}
+              locations={TRACK_LOCATIONS}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.trackBar}
+            />
+            <View pointerEvents="none" style={[styles.valueLine, { top: valueLineTop }]} />
+          </View>
+          <View pointerEvents="none" style={styles.markerColumn}>
+            <Text style={[styles.scaleEnd, styles.scaleEndTop]}>
+              {`${EDUCATION_HEALTH_EXPLORER_PM25_MIN} ${copy.unitLabel}`}
+            </Text>
+            {cityMarkers.map((marker) => (
+              <View key={marker.key} pointerEvents="none">
+                <View
+                  style={[
+                    styles.cityTick,
+                    marker.key === 'ssf' && styles.ssfTick,
+                    { top: marker.tickY },
+                  ]}
+                />
+                <Text
+                  style={[styles.cityLabel, marker.bold && styles.cityLabelBold, { top: marker.labelTop }]}
+                  numberOfLines={1}
+                >
+                  {marker.label}
+                </Text>
+              </View>
+            ))}
+            <Text style={[styles.scaleEnd, styles.scaleEndBottom]}>
+              {`${EDUCATION_HEALTH_EXPLORER_PM25_MAX} ${copy.unitLabel}`}
             </Text>
           </View>
+          <View pointerEvents="none" style={[styles.calloutRow, { top: calloutTop }]}>
+            <View style={[styles.calloutPointer, { borderRightColor: category.bg }]} />
+            <View style={[styles.callout, { backgroundColor: category.bg }]}>
+              <Text style={[styles.calloutValue, { color: calloutTextColor }]}>{pm25}</Text>
+              <Text style={[styles.calloutUnit, { color: calloutTextColor }]}>{copy.unitLabel}</Text>
+            </View>
+          </View>
         </View>
-        <Text style={styles.heroPm25}>{pm25Label}</Text>
+
+        <View style={styles.middleGap} />
+
+        <View style={styles.metricsColumn}>
+          {HRAPIE2_PM25_OUTCOMES.map((outcome, index) => {
+            const pct = hrapieExcessPercent(outcome.rrPer10, pm25);
+            const ciLo = hrapieExcessPercent(outcome.ciLo, pm25);
+            const ciHi = hrapieExcessPercent(outcome.ciHi, pm25);
+            return (
+              <View key={outcome.id} style={index > 0 ? styles.outcomeBlock : undefined}>
+                <Text style={styles.outcomeName}>{copy.outcomeLabels[outcome.id]}</Text>
+                <Text style={styles.percent}>{formatHealthImpactPct(pct)}</Text>
+                <Text style={styles.confidenceInterval}>{formatHealthImpactCiPct(ciLo, ciHi)}</Text>
+              </View>
+            );
+          })}
+        </View>
       </View>
 
-      <View style={styles.sliderBlock}>
-        <View style={styles.sliderLabels}>
-          <Text style={styles.sliderEdgeLabel}>0</Text>
-          <Text style={styles.sliderEdgeLabel}>{EPA_AQI_INDEX_MAX}</Text>
-        </View>
-        <View style={styles.trackHit} onLayout={onTrackLayout} {...panResponder.panHandlers}>
-          <LinearGradient
-            colors={EPA_AQI_HEATMAP_GRADIENT.colors as [string, string, ...string[]]}
-            locations={EPA_AQI_HEATMAP_GRADIENT.startPoints as [number, number, ...number[]]}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
-            style={styles.trackGradient}
-          />
-          <View
-            style={[
-              styles.thumb,
-              {
-                left: thumbLeft,
-                backgroundColor: category.bg,
-                borderColor: category.fg === '#FFFFFF' ? 'rgba(255,255,255,0.85)' : '#ffffff',
-              },
-            ]}
-            pointerEvents="none"
-          />
-        </View>
-        <Text style={styles.sliderHint}>{copy.sliderHint}</Text>
-      </View>
-
-      <View style={styles.impactsColumns}>
-        <ImpactColumn heading={copy.healthImpactsHeading} style={styles.healthImpactColumn}>
-          <ImpactRow title={copy.mortalityTitle} citationId={1} onCitationPress={onCitationPress}>
-            {mort ? (
-              <>
-                <ImpactEstimate color={healthColor}>{formatHealthImpactPct(mort.pct)}</ImpactEstimate>
-                <Text style={styles.confidenceInterval}>
-                  {formatHealthImpactCiPct(mort.pct - mort.uncPct, mort.pct + mort.uncPct)}
-                </Text>
-              </>
-            ) : (
-              <ImpactEstimate color={healthColor} muted>
-                —
-              </ImpactEstimate>
-            )}
-          </ImpactRow>
-          <View style={styles.softDivider} />
-          <ImpactRow title={copy.erTitle} citationId={2} onCitationPress={onCitationPress}>
-            {erErr ? (
-              <>
-                <ImpactEstimate color={healthColor}>{formatHealthImpactPct(erErr.mid)}</ImpactEstimate>
-                <Text style={styles.confidenceInterval}>{formatHealthImpactCiPct(erErr.lo, erErr.hi)}</Text>
-              </>
-            ) : (
-              <ImpactEstimate color={healthColor} muted>
-                —
-              </ImpactEstimate>
-            )}
-          </ImpactRow>
-        </ImpactColumn>
-
-        <View style={styles.columnDivider} />
-
-        <ImpactColumn heading={copy.protectionEfficacyHeading} style={styles.protectionImpactColumn}>
-          <ImpactRow title={copy.outdoorMaskLabel} citationId={3} onCitationPress={onCitationPress}>
-            <ImpactEstimate color={educationTheme.protectionImpactColor}>{`${OUTDOOR_MASK_EFFICACY_PCT}%`}</ImpactEstimate>
-            <Text style={styles.confidenceInterval}>
-              {formatHealthImpactCiPct(OUTDOOR_MASK_CI_LO_PCT, OUTDOOR_MASK_CI_HI_PCT)}
-            </Text>
-          </ImpactRow>
-          <View style={styles.softDivider} />
-          <ImpactRow title={copy.indoorFilterLabel} citationId={4} onCitationPress={onCitationPress}>
-            <ImpactEstimate color={educationTheme.protectionImpactColor}>{`${INDOOR_FILTER_EFFICACY_PCT}%`}</ImpactEstimate>
-            <Text style={styles.confidenceInterval}>
-              {formatHealthImpactCiPct(INDOOR_FILTER_CI_LO_PCT, INDOOR_FILTER_CI_HI_PCT)}
-            </Text>
-          </ImpactRow>
-        </ImpactColumn>
-      </View>
-
-      <View style={styles.assumptionsBlock}>
+      <View style={styles.hrapieBlock}>
         <Pressable
-          onPress={() => setAssumptionsExpanded((open) => !open)}
-          style={styles.assumptionsHeader}
+          onPress={() => setHrapieExpanded((open) => !open)}
+          style={styles.hrapieHeader}
           accessibilityRole="button"
-          accessibilityState={{ expanded: assumptionsExpanded }}
-          accessibilityLabel={copy.assumptionsTitle}
+          accessibilityState={{ expanded: hrapieExpanded }}
+          accessibilityLabel={copy.hrapieTitle}
         >
-          <Text style={styles.assumptionsTitle}>{copy.assumptionsTitle}</Text>
+          <Text style={styles.hrapieTitle}>{copy.hrapieTitle}</Text>
           <View
-            style={[
-              styles.assumptionsChevron,
-              { transform: [{ rotate: assumptionsExpanded ? '180deg' : '0deg' }] },
-            ]}
+            style={[styles.hrapieChevron, { transform: [{ rotate: hrapieExpanded ? '180deg' : '0deg' }] }]}
           >
             <Ionicons name="chevron-down" size={12} color={educationTheme.mutedColor} />
           </View>
         </Pressable>
-        {assumptionsExpanded ? <Text style={styles.assumptionsBody}>{copy.assumptionsBody}</Text> : null}
+        {hrapieExpanded ? <Text style={styles.hrapieBody}>{copy.hrapieBody}</Text> : null}
       </View>
     </View>
   );
@@ -317,153 +294,154 @@ export function AqiHealthExplorer({ copy, onScrubbingChange }: AqiHealthExplorer
 
 const styles = StyleSheet.create({
   root: {
-    gap: 16,
+    gap: 14,
   },
-  hero: {
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 4,
-  },
-  heroTop: {
+  explorerRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    alignItems: 'stretch',
+    marginLeft: -EDUCATION_PAGE_PADDING_H,
   },
-  heroAqiValue: {
-    fontSize: 36,
-    fontWeight: '800',
-    color: educationTheme.titleColor,
-    letterSpacing: -0.5,
-  },
-  heroAqiUnit: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: educationTheme.mutedColor,
-    marginTop: 10,
-  },
-  categoryBadge: {
-    marginLeft: 'auto',
-    maxWidth: '46%',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  categoryBadgeText: {
-    fontSize: 12,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  heroPm25: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: educationTheme.mutedColor,
-  },
-  sliderBlock: {
-    gap: 6,
-  },
-  sliderLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  sliderEdgeLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: educationTheme.mutedColor,
+  trackSide: {
+    width: 148,
+    minHeight: TRACK_MIN_HEIGHT,
   },
   trackHit: {
-    height: TRACK_HIT_HEIGHT,
-    justifyContent: 'center',
-  },
-  trackGradient: {
-    height: TRACK_HEIGHT,
-    borderRadius: TRACK_HEIGHT / 2,
-    overflow: 'hidden',
-  },
-  thumb: {
     position: 'absolute',
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: THUMB_SIZE / 2,
-    borderWidth: 3,
-    ...educationTheme.shadow,
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: TRACK_HIT_WIDTH,
+    zIndex: 1,
   },
-  sliderHint: {
-    fontSize: 11,
-    lineHeight: 15,
-    color: educationTheme.mutedColor,
+  trackBar: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: TRACK_WIDTH,
+    borderTopRightRadius: TRACK_WIDTH / 2,
+    borderBottomRightRadius: TRACK_WIDTH / 2,
   },
-  impactsColumns: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
+  valueLine: {
+    position: 'absolute',
+    left: 0,
+    width: TRACK_WIDTH + 6,
+    height: 2,
+    backgroundColor: '#ffffff',
   },
-  impactColumn: {
-    flex: 1,
-    minWidth: 0,
-  },
-  healthImpactColumn: {
-    flexBasis: PROTECTION_COLUMN_SHRINK_PX,
-  },
-  protectionImpactColumn: {
-    flexBasis: -PROTECTION_COLUMN_SHRINK_PX,
-  },
-  columnDivider: {
-    width: StyleSheet.hairlineWidth,
-    alignSelf: 'stretch',
-    backgroundColor: educationTheme.cardBorderColor,
-    marginVertical: 2,
-  },
-  sectionHeading: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-    color: educationTheme.mutedColor,
-    marginBottom: 8,
-    lineHeight: 13,
-  },
-  impactRow: {
-    paddingVertical: 6,
-  },
-  impactRowMain: {
-    gap: 3,
-  },
-  labelRow: {
+  calloutRow: {
+    position: 'absolute',
+    left: TRACK_WIDTH - 2,
+    height: CALLOUT_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
+    zIndex: 3,
+  },
+  calloutPointer: {
+    width: 0,
+    height: 0,
+    borderTopWidth: 8,
+    borderBottomWidth: 8,
+    borderRightWidth: POINTER_WIDTH,
+    borderTopColor: 'transparent',
+    borderBottomColor: 'transparent',
+  },
+  callout: {
+    width: CALLOUT_WIDTH,
+    height: CALLOUT_HEIGHT,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    ...educationTheme.shadow,
+  },
+  calloutValue: {
+    fontSize: 26,
+    lineHeight: 28,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    includeFontPadding: false,
+  },
+  calloutUnit: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    includeFontPadding: false,
+  },
+  markerColumn: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 2,
+  },
+  scaleEnd: {
+    position: 'absolute',
+    left: LABEL_INSET_LEFT,
+    fontSize: 11,
+    fontWeight: '700',
+    color: educationTheme.subduedCaptionColor,
+  },
+  scaleEndTop: {
+    top: 0,
+  },
+  scaleEndBottom: {
+    bottom: 0,
+  },
+  cityTick: {
+    position: 'absolute',
+    left: TRACK_WIDTH,
+    width: LABEL_INSET_LEFT - TRACK_WIDTH - 4,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: educationTheme.subduedCaptionColor,
+  },
+  ssfTick: {
+    width: LABEL_INSET_LEFT - TRACK_WIDTH,
+    height: 1,
+  },
+  cityLabel: {
+    position: 'absolute',
+    left: LABEL_INSET_LEFT,
+    right: 0,
+    height: LABEL_HEIGHT,
+    fontSize: 11,
+    lineHeight: LABEL_HEIGHT,
+    fontWeight: '500',
+    color: educationTheme.subduedCaptionColor,
+  },
+  cityLabelBold: {
+    fontWeight: '700',
+  },
+  middleGap: {
+    flexGrow: 0.27,
+    flexShrink: 1,
+    flexBasis: 0,
+    minWidth: 6,
+  },
+  metricsColumn: {
+    flexGrow: 0.73,
+    flexShrink: 1,
+    flexBasis: 158,
+    paddingRight: EDUCATION_PAGE_PADDING_H,
     gap: 2,
   },
-  rowTitle: {
-    flexShrink: 1,
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: educationTheme.titleColor,
-    lineHeight: 16,
+  outcomeBlock: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: educationTheme.cardBorderColor,
   },
-  citationMarker: {
-    fontSize: 10.5,
+  outcomeName: {
+    fontSize: 13,
     fontWeight: '700',
-    color: educationTheme.citationAccentColor,
-    backgroundColor: 'rgba(37, 99, 235, 0.08)',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-    overflow: 'hidden',
-    lineHeight: 14,
+    lineHeight: 17,
+    color: educationTheme.titleColor,
   },
-  impactValues: {
-    marginTop: 4,
-    gap: 1,
-  },
-  primaryEstimate: {
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
-  primaryEstimateMuted: {
-    opacity: 0.45,
+  percent: {
+    marginTop: 2,
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: educationTheme.healthImpactColor,
   },
   confidenceInterval: {
     fontSize: 9.5,
@@ -471,21 +449,16 @@ const styles = StyleSheet.create({
     lineHeight: 12,
     color: educationTheme.subduedCaptionColor,
   },
-  softDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: educationTheme.cardBorderColor,
-    marginVertical: 2,
-  },
-  assumptionsBlock: {
+  hrapieBlock: {
     gap: 6,
-    paddingTop: 2,
+    paddingTop: 16,
   },
-  assumptionsHeader: {
+  hrapieHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  assumptionsTitle: {
+  hrapieTitle: {
     flex: 1,
     fontSize: 11,
     fontWeight: '800',
@@ -493,13 +466,13 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: educationTheme.mutedColor,
   },
-  assumptionsChevron: {
+  hrapieChevron: {
     width: 14,
     height: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  assumptionsBody: {
+  hrapieBody: {
     fontSize: 11,
     lineHeight: 16,
     color: educationTheme.subduedCaptionColor,

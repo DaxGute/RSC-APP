@@ -2,6 +2,7 @@
  * Day-mode sensor catalog: union of sensors that reported within a 24h window.
  * Used to render inactive (empty) markers when a sensor has no reading at the scrubbed time.
  */
+import { dateKeyPacific } from '../shell/pacificTime';
 import type { ClarityRow, PurpleAirRow } from '../shell/supabase';
 import { normalizeSensorIndex, type MapSensorMarker, type SensorPoint, type SensorSource } from './sensorTypes';
 
@@ -48,7 +49,7 @@ function ingestFeedRow(
     return;
   }
   if (dayKey) {
-    const rowDay = dateKeyLocal(new Date(row.time));
+    const rowDay = dateKeyPacific(new Date(row.time));
     if (rowDay !== dayKey) return;
   }
   const ms = new Date(row.time).getTime();
@@ -65,13 +66,6 @@ function ingestFeedRow(
     lastReading: { time: row.time, pm25: row.pm25 },
     lastMs: ms,
   });
-}
-
-function dateKeyLocal(date: Date): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, '0');
-  const d = `${date.getDate()}`.padStart(2, '0');
-  return `${y}-${m}-${d}`;
 }
 
 /** Union of sensors with at least one valid reading in the feed window (optionally filtered to one calendar day). */

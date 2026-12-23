@@ -76,9 +76,6 @@ export const AQI_CATEGORY_UPPER_BOUNDS: readonly number[] = AQI_CATEGORY_BANDS.m
 /** Slider / conversion clamp for AQI index (EPA scale tops out at 500). */
 export const AQI_INDEX_MAX = 500;
 
-/** @deprecated Prefer `AQI_INDEX_MAX`. */
-export const EPA_AQI_INDEX_MAX = AQI_INDEX_MAX;
-
 /** Background hex per AQI category — parallel to `PM25_CATEGORY_COLORS`. */
 export const AQI_CATEGORY_COLORS: readonly string[] = AQI_CATEGORY_BANDS.map((b) => b.bg);
 
@@ -91,6 +88,26 @@ const PM25_AQI_BREAKPOINTS: readonly [number, number, number, number][] = [
   [225.5, 325.4, 301, 400],
   [325.5, 500.4, 401, 500],
 ];
+
+/** Mean of valid PM2.5 samples; skips missing, non-finite, and negative values. */
+export function meanValidPm25(values: Array<number | null | undefined>): number | null {
+  let total = 0;
+  let count = 0;
+  for (const value of values) {
+    if (value == null) continue;
+    const raw = Number(value);
+    if (!Number.isFinite(raw) || raw < 0) continue;
+    total += raw;
+    count += 1;
+  }
+  return count > 0 ? total / count : null;
+}
+
+/** Average valid PM2.5 first, then convert the mean to EPA AQI. */
+export function meanPm25ToAqi(values: Array<number | null | undefined>): number | null {
+  const mean = meanValidPm25(values);
+  return mean == null ? null : pm25ToAqi(mean);
+}
 
 /** EPA piecewise-linear AQI from PM2.5 (µg/m³); null when input is missing or out of range. */
 export function pm25ToAqi(pm25UgM3: number | null | undefined): number | null {
@@ -185,9 +202,6 @@ export const AQI_HEATMAP_GRADIENT = {
   colors: AQI_CATEGORY_COLORS,
   startPoints: AQI_CATEGORY_LOWER_BOUNDS.map((lo) => lo / AQI_INDEX_MAX),
 } as const;
-
-/** @deprecated Prefer `AQI_HEATMAP_GRADIENT`. */
-export const EPA_AQI_HEATMAP_GRADIENT = AQI_HEATMAP_GRADIENT;
 
 /**
  * AQI index for push reminders - aligns with `aqiMeetsReminderThreshold`.
@@ -288,17 +302,14 @@ export const PM25_CATEGORY_UPPER_BOUNDS: readonly number[] = PM25_CATEGORY_BANDS
 /** Lower concentration bounds per PM2.5 band (µg/m³), for gradients and contours. */
 export const PM25_CATEGORY_LOWER_BOUNDS: readonly number[] = PM25_CATEGORY_BANDS.map((b) => b.concentrationLo);
 
-/** d3-contour thresholds at each band's lower bound (excludes 0). */
-export const PM25_CONTOUR_THRESHOLDS: number[] = PM25_CATEGORY_LOWER_BOUNDS.slice(1);
+/** d3-contour thresholds at each PM2.5 category lower bound, including Good (0). */
+export const PM25_CONTOUR_THRESHOLDS: number[] = [...PM25_CATEGORY_LOWER_BOUNDS];
 
 /** Display-only cap for gradient/legend interpolation in the open-ended Hazardous band. */
 export const PM25_GRADIENT_CLAMP_MAX = 325.4;
 
 /** Legend/gradient edges: category edges plus display clamp for the top band. */
 export const PM25_GRADIENT_EDGES: readonly number[] = [...PM25_BREAKPOINT_EDGES, PM25_GRADIENT_CLAMP_MAX];
-
-/** @deprecated Prefer `PM25_GRADIENT_EDGES` or `PM25_BREAKPOINT_EDGES`. */
-export const PM25_AQI_BOUNDS = PM25_GRADIENT_EDGES;
 
 /** Background hex per PM2.5 category — parallel to `AQI_CATEGORY_COLORS`. */
 export const PM25_CATEGORY_COLORS: readonly string[] = PM25_CATEGORY_BANDS.map((b) => b.bg);

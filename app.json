@@ -9,19 +9,23 @@
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/rise-south-city-logo.png",
+      "image": "./assets/splash-logo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#fbf7fb",
+      "imageWidth": 164
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.rscapp.metric",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSLocationWhenInUseUsageDescription": "The Mapbox mapping SDK includes location APIs. Rise South City does not collect or use your location."
+        "NSLocationWhenInUseUsageDescription": "The Mapbox mapping SDK includes location APIs. Rise South City does not collect or use your location.",
+        "MGLMapboxMetricsEnabledSettingShownInApp": true
       }
     },
     "android": {
+      "package": "com.rscapp.metric",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/rise-south-city-logo.png",
         "backgroundColor": "#ffffff"
@@ -34,16 +38,27 @@
     },
     "plugins": [
       "expo-dev-client",
-      "expo-notifications",
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#0f172a",
+          "defaultChannel": "air-quality"
+        }
+      ],
       [
         "expo-splash-screen",
         {
-          "image": "./assets/rise-south-city-logo.png",
+          "image": "./assets/splash-logo.png",
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#fbf7fb",
+          "imageWidth": 164
         }
       ],
-      "@rnmapbox/maps"
+      "@rnmapbox/maps",
+      "./plugins/withAndroidBuild.js",
+      "./plugins/withMapboxOrnamentTint.js"
     ],
     "extra": {
       "eas": {

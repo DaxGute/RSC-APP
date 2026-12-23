@@ -24,7 +24,7 @@ function ModelProjectionMapExpoGoFallback({ visible, onClose }: ModelProjectionM
         <View style={fallbackStyles.card}>
           <Text style={fallbackStyles.title}>Model map needs a development build</Text>
           <Text style={fallbackStyles.body}>
-            @rnmapbox/maps does not run in Expo Go. Run npx expo prebuild, then npx expo run:ios.
+            @rnmapbox/maps does not run in Expo Go. Run npx expo prebuild, then npx expo run:ios or npx expo run:android.
           </Text>
           <Pressable onPress={onClose} style={fallbackStyles.button} accessibilityRole="button">
             <Text style={fallbackStyles.buttonLabel}>Close</Text>

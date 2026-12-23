@@ -10,11 +10,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from 'react';
 import Mapbox from '@rnmapbox/maps';
 import type { FeatureCollection, Point } from 'geojson';
 import { Animated, LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import type { CurrentKrigingRow } from '../../lib/shell/supabase';
@@ -32,6 +34,23 @@ import {
   type SensorPoint,
 } from '../../lib/map/sensorTypes';
 import { KrigingHeatmapLayer } from './KrigingHeatmapLayer';
+import {
+  MAP_CHROME_SIDE_INSET,
+  mapAttributionPosition,
+  mapChromeTop,
+  mapLogoPosition,
+} from '../../lib/map/mapboxOrnaments';
+
+/**
+ * Compact callout height used only to flip a card that would leave the map.
+ * The screen estimates placement from the tap point; reminder and notification
+ * opens have no tap point, so this map checks the real pin location.
+ */
+const CALLOUT_FIT_HEIGHT = 460;
+/** Status bar, language pill, and a gap. Coordinates are inside the map view. */
+const CALLOUT_TOP_CLEARANCE = 168;
+/** Timeline, date chips, and the gap above them. */
+const CALLOUT_BOTTOM_CLEARANCE = 250;
 
 /** Passed to onSelectCoordinate so the screen can place callouts and detect sensor taps. */
 export type MapSelectDetail = {
@@ -45,6 +64,11 @@ export type MapSelectDetail = {
 /** Map tab surface props; parent owns selection state and callout content. */
 export type SsfMapProps = {
   sensors: Array<SensorPoint | MapSensorMarker>;
+  /**
+   * Points the heatmap is fit to. Defaults to `sensors`.
+   * Day mode draws inactive markers that must not enter the kriging surface.
+   */
+  heatmapSensors?: SensorPoint[];
   kriging: CurrentKrigingRow[];
   mapRegion: MapRegion;
   selected: { latitude: number; longitude: number } | null;
@@ -59,6 +83,8 @@ export type SsfMapProps = {
   isPanelTouchLocked?: () => boolean;
   /** Fired when zoom limits change so the screen can drive MapScaleActions. */
   onZoomStateChange?: (state: { canZoomIn: boolean; canZoomOut: boolean }) => void;
+  /** Left edge of the Mapbox logo; defaults to the map inset when Alert is hidden. */
+  logoLeft?: number;
 };
 
 /** Imperative API for alert focus, post-selection camera fly-to, and zoom. */
@@ -114,6 +140,7 @@ function ReminderBellIcon() {
 export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
   {
     sensors,
+    heatmapSensors,
     kriging,
     mapRegion,
     selected,
@@ -125,11 +152,18 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
     onPanelTouch,
     isPanelTouchLocked,
     onZoomStateChange,
+    logoLeft = MAP_CHROME_SIDE_INSET,
   },
   ref,
 ) {
+  const insets = useSafeAreaInsets();
+  const chromeTop = mapChromeTop(insets.top);
+  const logoPosition = mapLogoPosition(chromeTop, logoLeft);
+  const attributionPosition = mapAttributionPosition(chromeTop);
   const mapLayoutReadyRef = useRef(false);
   const [mapLayoutReady, setMapLayoutReady] = useState(false);
+  const mapViewRef = useRef<Mapbox.MapView>(null);
+  const mapHeightRef = useRef(0);
   const cameraRef = useRef<Mapbox.Camera>(null);
   const lastSensorTapMsRef = useRef(0);
   const [zoomLevel, setZoomLevel] = useState(DEFAULT_ZOOM_LEVEL);
@@ -247,14 +281,14 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
   const panelTouchLocked = useCallback(() => isPanelTouchLocked?.() ?? false, [isPanelTouchLocked]);
 
   const handleMapPress = useCallback(
-    (event: any) => {
+    (event: Parameters<NonNullable<ComponentProps<typeof Mapbox.MapView>['onPress']>>[0]) => {
       if (panelTouchLocked()) return;
       if (Date.now() - lastSensorTapMsRef.current < SENSOR_TAP_MAP_GUARD_MS) return;
       const coords = event?.geometry?.coordinates;
       if (!Array.isArray(coords) || coords.length < 2) return;
       const [lon, lat] = coords;
-      const maybePageX = (event?.properties as { screenPointX?: number } | undefined)?.screenPointX ?? null;
-      const maybePageY = (event?.properties as { screenPointY?: number } | undefined)?.screenPointY ?? null;
+      const maybePageX = event?.properties?.screenPointX ?? null;
+      const maybePageY = event?.properties?.screenPointY ?? null;
       const sensorDetail = resolveSensorAt(lat, lon, undefined, SENSOR_MAP_HIT_KM);
       if (sensorDetail) lastSensorTapMsRef.current = Date.now();
       handlePress(lat, lon, maybePageX, maybePageY, sensorDetail);
@@ -263,15 +297,20 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
   );
 
   const handleSensorPress = useCallback(
-    (event: any) => {
+    (event: Parameters<NonNullable<ComponentProps<typeof Mapbox.ShapeSource>['onPress']>>[0]) => {
       if (panelTouchLocked()) return;
       const feature = event.features?.[0];
       const coords = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : null;
       if (!coords || coords.length < 2) return;
       const [lon, lat] = coords;
-      const sensorDetail = resolveSensorAt(lat, lon, feature?.properties, SENSOR_FEATURE_HIT_KM);
+      const sensorDetail = resolveSensorAt(
+        lat,
+        lon,
+        feature?.properties ?? undefined,
+        SENSOR_FEATURE_HIT_KM,
+      );
       if (!sensorDetail) return;
-      const pressPoint = (event as { point?: { x?: number; y?: number } }).point;
+      const pressPoint = event.point;
       const maybePageX =
         typeof pressPoint?.x === 'number' && Number.isFinite(pressPoint.x) ? pressPoint.x : null;
       const maybePageY =
@@ -357,8 +396,9 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
 
   // Defer MapView mount until layout is non-zero (avoids zero-size Mapbox init on some devices).
   const handleWrapLayout = useCallback((event: LayoutChangeEvent) => {
-    if (mapLayoutReadyRef.current) return;
     const { width, height } = event.nativeEvent.layout;
+    if (height > 0) mapHeightRef.current = height;
+    if (mapLayoutReadyRef.current) return;
     if (width > 0 && height > 0) {
       mapLayoutReadyRef.current = true;
       setMapLayoutReady(true);
@@ -439,17 +479,55 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
     setAnimatedCallout(selectedCallout);
     setAnimatedPlacement(selectedCalloutPlacement);
     setAnimatedShiftX(selectedCalloutShiftX);
+
+    const map = mapViewRef.current;
+    if (!map) return;
+    let cancelled = false;
+    void map
+      .getPointInView([selected.longitude, selected.latitude])
+      .then((point) => {
+        if (cancelled) return;
+        const y = Array.isArray(point) ? point[1] : null;
+        if (typeof y !== 'number' || !Number.isFinite(y)) return;
+        const height = mapHeightRef.current;
+        if (height <= 0) return;
+        const topLimit = CALLOUT_TOP_CLEARANCE;
+        const bottomLimit = height - CALLOUT_BOTTOM_CLEARANCE;
+        const needed = CALLOUT_FIT_HEIGHT;
+        const aboveFits = y - needed >= topLimit;
+        const belowFits = y + needed <= bottomLimit;
+        let next = selectedCalloutPlacement;
+        if (next === 'above' && !aboveFits && belowFits) next = 'below';
+        else if (next === 'below' && !belowFits && aboveFits) next = 'above';
+        else if (!aboveFits && !belowFits) {
+          const spaceAbove = y - topLimit;
+          const spaceBelow = bottomLimit - y;
+          next = spaceBelow > spaceAbove ? 'below' : 'above';
+        }
+        setAnimatedPlacement(next);
+      })
+      .catch(() => {
+        /* Keep the placement chosen from the tap point. */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selected, selectedCallout, selectedCalloutPlacement, selectedCalloutShiftX]);
 
   return (
     <View style={styles.wrap} onLayout={handleWrapLayout}>
       {mapLayoutReady ? (
       <Mapbox.MapView
+        ref={mapViewRef}
         style={styles.map}
         styleURL={Mapbox.StyleURL.Street}
         compassEnabled={false}
-        logoEnabled={false}
-        attributionEnabled={false}
+        // Hidden compass still stacks at top-right and would ignore the info button's top margin.
+        compassPosition={{ bottom: 8, left: 8 }}
+        logoEnabled
+        attributionEnabled
+        logoPosition={logoPosition}
+        attributionPosition={attributionPosition}
         scaleBarEnabled={false}
         rotateEnabled={false}
         pitchEnabled={false}
@@ -470,7 +548,12 @@ export const SsfMap = forwardRef<SsfMapHandle, SsfMapProps>(function SsfMap(
           maxZoomLevel={MAX_ZOOM_LEVEL}
         />
 
-        <KrigingHeatmapLayer kriging={kriging} mapRegion={mapRegion} sensors={sensors} />
+        <KrigingHeatmapLayer
+          kriging={kriging}
+          mapRegion={mapRegion}
+          sensors={heatmapSensors ?? sensors}
+          morphTransitions
+        />
 
         <Mapbox.ShapeSource id="sensors" shape={sensorGeoJson} onPress={handleSensorPress} hitbox={{ width: 28, height: 28 }}>
           <Mapbox.CircleLayer
