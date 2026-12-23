@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "438965855729",
+    "project_id": "rsc-app-57a6c",
+    "storage_bucket": "rsc-app-57a6c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:438965855729:android:4ddd93cb98e8dbbea75050",
+        "android_client_info": {
+          "package_name": "com.rscapp.metric"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDG3fpErLQEZXkgxCy_sE0cBMMwTboYpMk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
