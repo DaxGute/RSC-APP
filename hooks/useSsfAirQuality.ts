@@ -2,7 +2,7 @@
  * Shared air-quality data layer for the map and graph tabs (mounted once in App.tsx).
  *
  * Live mode: poll PurpleAir + Clarity every POLL_INTERVAL_MS, show latest timestamp.
- * Historical mode: day/month loads fill the snapshot cache; scrubbing only reads that cache.
+ * Historical mode: day/month loads fill the snapshot cache; scrubbing kriges a stamp on first view.
  *
  * Consumers receive `sensors` / `kriging` already switched for live vs historical;
  * they should not branch on `viewingLive` for display data (only for UX like reminders).
@@ -271,6 +271,8 @@ export function useSsfAirQuality(): SsfAirQualityState & {
   const mounted = useRef(true);
   /** After the first successful map payload, background polls skip the loading overlay. */
   const hasDisplayedMapDataRef = useRef(false);
+  /** Last applied live poll, so an unchanged 30s refresh does not rebuild the UI. */
+  const lastLivePollSignatureRef = useRef<string | null>(null);
   /** Drops stale poll results when a newer loadSensors call has already started. */
   const loadSensorsGenRef = useRef(0);
   /** Named fetches currently contributing to `loadSources`, keyed by caller. */
@@ -344,7 +346,7 @@ export function useSsfAirQuality(): SsfAirQualityState & {
     })();
   }, []);
 
-  // Boot: prefetch daily_sensor_aqi snapshots into historicalCacheRef for faster scrubbing.
+  // Boot: prefetch daily_sensor_aqi snapshots into historicalCacheRef. Kriging waits until first view.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -361,7 +363,7 @@ export function useSsfAirQuality(): SsfAirQualityState & {
         const snapshot: HistoricalSnapshot = {
           recordedTime: t,
           sensors: sensorRows,
-          kriging: recomputeHistoricalKriging(sensorRows, t),
+          kriging: [],
           insufficientData: false,
         };
         historicalCacheRef.current.set(t, snapshot);
@@ -393,7 +395,7 @@ export function useSsfAirQuality(): SsfAirQualityState & {
     setLoadSources(sourcesInOrder(merged));
   }, []);
 
-  /** Poll PurpleAir + Clarity for the rolling window; refresh live state and warm the cache. */
+  /** Poll PurpleAir + Clarity for the rolling window; refresh live state and cache sensor rows. */
   const loadSensors = useCallback(async () => {
     const gen = (loadSensorsGenRef.current += 1);
     const showLoadingOverlay = !hasDisplayedMapDataRef.current;
@@ -425,6 +427,15 @@ export function useSsfAirQuality(): SsfAirQualityState & {
         const times = Array.from(groupedByTime.keys()).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
         const latestTime = times[times.length - 1] ?? null;
         const sensorPoints = latestTime ? (groupedByTime.get(latestTime) ?? []) : [];
+        const pollSignature = `${latestTime ?? ''}|${pa.length}|${cl.length}`;
+        // Same latest stamp and row counts: skip kriging and the full-tree re-render.
+        if (
+          hasDisplayedMapDataRef.current &&
+          lastLivePollSignatureRef.current === pollSignature
+        ) {
+          setError(sensorsErr ?? null);
+          return;
+        }
         // Keep live and historical snapshots on the same kriging pipeline.
         liveKriging = recomputeHistoricalKriging(sensorPoints, latestTime ?? new Date().toISOString());
         setError(sensorsErr ?? null);
@@ -434,14 +445,17 @@ export function useSsfAirQuality(): SsfAirQualityState & {
         setKriging(liveKriging);
         if (sensorPoints.length > 0 || liveKriging.length > 0) {
           hasDisplayedMapDataRef.current = true;
+          lastLivePollSignatureRef.current = pollSignature;
         }
+        // Cache sensor rows for every stamp. Only the live surface is kriged now;
+        // older hours rebuild on first scrub, matching day/month ingest.
         for (const t of times) {
           const rows = groupedByTime.get(t) ?? [];
           if (rows.length === 0) continue;
           const snapshot: HistoricalSnapshot = {
             recordedTime: t,
             sensors: rows,
-            kriging: recomputeHistoricalKriging(rows, t),
+            kriging: t === latestTime ? liveKriging : [],
             insufficientData: false,
           };
           historicalCacheRef.current.set(t, snapshot);
