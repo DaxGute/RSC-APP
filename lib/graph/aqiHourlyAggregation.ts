@@ -4,7 +4,16 @@
  */
 
 import type { ClarityRow, PurpleAirRow } from '../shell/supabase';
-import { AQI_CATEGORY_BANDS, aqiCategoryBinIndex, pm25ToAqi } from '../shell/airQualityBreakpoints';
+import { AQI_CATEGORY_BANDS, aqiCategoryBinIndex, meanPm25ToAqi } from '../shell/airQualityBreakpoints';
+import {
+  dateKeyPacific,
+  enumeratePacificDaysInMonth,
+  generatePacificCalendarDayHourlySlotIsos,
+  monthKeyPacific,
+  pacificHour,
+  rollingPacificDayKeys,
+  slotIsoOnPacificDayKey,
+} from '../shell/pacificTime';
 
 /** Duration of one graph time bucket (1 hour). */
 export const HOUR_MS = 60 * 60 * 1000;
@@ -17,17 +26,14 @@ export type AvgAqiPoint = { time: string; avgAqi: number };
 /** Number of EPA AQI index bands (Good … Hazardous), aligned with `AQI_CATEGORY_BANDS`. */
 export const AQI_CATEGORY_BIN_COUNT = AQI_CATEGORY_BANDS.length;
 
-/** Local calendar month as `YYYY-MM` (device timezone). */
+/** Pacific calendar month as `YYYY-MM`. */
 export function monthKeyFromDate(date: Date): string {
-  return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, '0')}`;
+  return monthKeyPacific(date);
 }
 
-/** Local calendar day as `YYYY-MM-DD` (device timezone). */
+/** Pacific calendar day as `YYYY-MM-DD`. */
 export function dateKeyLocal(date: Date): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, '0');
-  const d = `${date.getDate()}`.padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return dateKeyPacific(date);
 }
 
 /** Merge PurpleAir and Clarity rows into a sorted mean-AQI timeseries keyed by `time`. */
@@ -35,34 +41,24 @@ export function buildAverageAqiTimeseries(
   purple: PurpleAirRow[] | null,
   clarity: ClarityRow[] | null,
 ): AvgAqiPoint[] {
-  const sums = new Map<string, { total: number; count: number }>();
+  const samples = new Map<string, number[]>();
   const addRow = (time: string | null | undefined, pm25: number | null | undefined) => {
-    if (!time || pm25 == null || !Number.isFinite(pm25)) return;
-    const aqi = pm25ToAqi(pm25);
-    if (aqi == null || !Number.isFinite(aqi)) return;
-    const curr = sums.get(time) ?? { total: 0, count: 0 };
-    curr.total += aqi;
-    curr.count += 1;
-    sums.set(time, curr);
+    if (!time || pm25 == null || !Number.isFinite(pm25) || pm25 < 0) return;
+    const curr = samples.get(time) ?? [];
+    curr.push(pm25);
+    samples.set(time, curr);
   };
   for (const row of purple ?? []) addRow(row.time, row.pm25);
   for (const row of clarity ?? []) addRow(row.time, row.pm25);
-  return Array.from(sums.entries())
-    .map(([time, v]) => ({ time, avgAqi: v.count > 0 ? v.total / v.count : 0 }))
-    .filter((r) => Number.isFinite(new Date(r.time).getTime()))
+  return Array.from(samples.entries())
+    .map(([time, values]) => ({ time, avgAqi: meanPm25ToAqi(values) ?? 0 }))
+    .filter((r) => Number.isFinite(new Date(r.time).getTime()) && Number.isFinite(r.avgAqi))
     .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
 }
 
-/** ISO timestamps for every hourly slot on a local calendar day (`YYYY-MM-DD`). */
+/** ISO timestamps for every hourly slot on a Pacific calendar day (`YYYY-MM-DD`). */
 export function generateLocalCalendarDayHourlySlotIsos(dayKey: string): string[] {
-  const parts = dayKey.split('-').map((x) => Number.parseInt(x, 10));
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return [];
-  const [y, mo, da] = parts;
-  const out: string[] = [];
-  for (let hour = 0; hour < 24; hour += 1) {
-    out.push(new Date(y, mo - 1, da, hour, 0, 0, 0).toISOString());
-  }
-  return out;
+  return generatePacificCalendarDayHourlySlotIsos(dayKey);
 }
 
 /** Pick the nearest reading within `SLOT_READING_MATCH_MS` of an hourly slot timestamp. */
@@ -119,42 +115,22 @@ export function computeDailyAqiMap(pairs: AvgAqiPoint[]): Map<string, number> {
   return out;
 }
 
-/** Number of local calendar days in the rolling average window (today inclusive). */
+/** Number of Pacific calendar days in the rolling average window (today inclusive). */
 export const ROLLING_WEEK_DAYS = 7;
 
-/** Local calendar day keys for today through `dayCount - 1` days ago. */
+/** Pacific calendar day keys for today through `dayCount - 1` days ago. */
 export function rollingDayKeysLocal(now = new Date(), dayCount = ROLLING_WEEK_DAYS): string[] {
-  const keys: string[] = [];
-  for (let offset = 0; offset < dayCount; offset += 1) {
-    const d = new Date(now);
-    d.setHours(12, 0, 0, 0);
-    d.setDate(d.getDate() - offset);
-    keys.push(dateKeyLocal(d));
-  }
-  return keys;
+  return rollingPacificDayKeys(now, dayCount);
 }
 
-/** Same clock time as `templateSlotIso` on the given local `dayKey`. */
+/** Same Pacific clock hour as `templateSlotIso` on the given `dayKey`. */
 export function slotIsoOnLocalDayKey(templateSlotIso: string, dayKey: string): string {
-  const slot = new Date(templateSlotIso);
-  if (!Number.isFinite(slot.getTime())) return templateSlotIso;
-  const parts = dayKey.split('-').map((x) => Number.parseInt(x, 10));
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return templateSlotIso;
-  const [y, mo, da] = parts;
-  return new Date(
-    y,
-    mo - 1,
-    da,
-    slot.getHours(),
-    slot.getMinutes(),
-    slot.getSeconds(),
-    slot.getMilliseconds(),
-  ).toISOString();
+  return slotIsoOnPacificDayKey(templateSlotIso, dayKey);
 }
 
 /** Rolling 7-day mean AQI at one local hour (0–23). */
 export type HourlySlotAverage = {
-  /** Local hour 0–23. */
+  /** Pacific hour 0–23. */
   hour: number;
   avgAqi: number;
   /** How many of the rolling days had a reading in this hour. */
@@ -162,7 +138,7 @@ export type HourlySlotAverage = {
 };
 
 /**
- * For each local hour, average readings from the same hour across the rolling last
+ * For each Pacific hour, average readings from the same hour across the rolling last
  * `ROLLING_WEEK_DAYS` days (inclusive of today).
  */
 export function computeRollingWeekHourlyAverages(
@@ -188,9 +164,8 @@ export function computeRollingWeekHourlyAverages(
       sum += avgAqi;
       count += 1;
     }
-    const d = new Date(slotIso);
     return {
-      hour: d.getHours(),
+      hour: pacificHour(new Date(slotIso)),
       avgAqi: count > 0 ? sum / count : 0,
       sampleCount: count,
     };
@@ -217,18 +192,7 @@ export function countDaysByCategory(dailyByDay: Map<string, number>, dayKeys?: s
   return counts;
 }
 
-/** All local `YYYY-MM-DD` keys in a calendar month (`YYYY-MM`). */
+/** All Pacific `YYYY-MM-DD` keys in a calendar month (`YYYY-MM`). */
 export function enumerateDaysInMonth(monthKey: string): string[] {
-  const [yearStr, monthStr] = monthKey.split('-');
-  const year = Number(yearStr);
-  const monthOneBased = Number(monthStr);
-  if (!Number.isFinite(year) || !Number.isFinite(monthOneBased)) return [];
-  const cursor = new Date(year, monthOneBased - 1, 1);
-  if (!Number.isFinite(cursor.getTime())) return [];
-  const out: string[] = [];
-  while (cursor.getMonth() === monthOneBased - 1) {
-    out.push(dateKeyLocal(cursor));
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return out;
+  return enumeratePacificDaysInMonth(monthKey);
 }

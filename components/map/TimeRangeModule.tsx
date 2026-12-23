@@ -55,6 +55,8 @@ type TimeRangeModuleProps = {
 const CHART_HEIGHT = 72;
 const CHART_PADDING_X = 8;
 const CHART_PADDING_Y = 8;
+/** Space under the grey area fill. The map tab overlaps the date bar by this much so the grey sits flush on it. */
+export const TIME_RANGE_GRAPH_BOTTOM_INSET = CHART_PADDING_Y;
 const SCRUB_MARKER_COLOR = '#dc2626';
 const SCRUB_HINT_LABEL_WIDTH = 200;
 

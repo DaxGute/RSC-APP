@@ -26,8 +26,9 @@ export type Pm25Grid2D = {
 export type Pm25GridMeta = Pick<Pm25Grid2D, 'latAsc' | 'lonAsc'>;
 
 /**
- * Map lon/lat to continuous d3-contour grid coordinates.
- * x=0 → minLon (west), y=0 → maxLat (north); spans [0, n−1] × [0, m−1].
+ * Map lon/lat to d3-contour coordinates.
+ * Sample column i, row j (y=0 at maxLat) sits at ⟨i+0.5, j+0.5⟩. The contour
+ * domain is [0, n] × [0, m], half a cell past the outer samples.
  */
 export function lonLatToGridXY(
   lat: number,
@@ -46,12 +47,12 @@ export function lonLatToGridXY(
   const lonT = clamp((lon - lonMin) / (lonMax - lonMin), 0, 1);
   const latFromNorthT = clamp((latMax - lat) / (latMax - latMin), 0, 1);
   return {
-    x: lonT * (n - 1),
-    y: latFromNorthT * (m - 1),
+    x: 0.5 + lonT * (n - 1),
+    y: 0.5 + latFromNorthT * (m - 1),
   };
 }
 
-/** Inverse of `lonLatToGridXY` (contour index space → cell-center lon/lat). */
+/** Inverse of `lonLatToGridXY` (d3-contour coordinates → lon/lat). */
 export function gridXYToLonLat(
   x: number,
   y: number,
@@ -70,20 +71,23 @@ export function gridXYToLonLat(
   if (!(latMax > latMin) || !(lonMax > lonMin)) {
     return { lat: latAsc[0] ?? 0, lon: lonAsc[0] ?? 0 };
   }
-  const lon = lonMin + (x / (n - 1)) * (lonMax - lonMin);
-  const lat = latMax - (y / (m - 1)) * (latMax - latMin);
+  const lon = lonMin + ((x - 0.5) / (n - 1)) * (lonMax - lonMin);
+  const lat = latMax - ((y - 0.5) / (m - 1)) * (latMax - latMin);
   return { lat, lon };
 }
 
-/** Bilinear sample on a grid in continuous index space (same convention as d3-contour). */
+/**
+ * Bilinear sample. `gx`/`gy` use d3-contour coordinates: the value at
+ * `values[j][i]` is located at ⟨i+0.5, j+0.5⟩.
+ */
 export function sampleBilinearAtGridXY(values: number[][], gx: number, gy: number): number {
   const m = values.length;
   const n = values[0]?.length ?? 0;
   if (m === 0 || n === 0) return 0;
   if (m === 1 && n === 1) return values[0]?.[0] ?? 0;
 
-  const x = clamp(gx, 0, n - 1);
-  const y = clamp(gy, 0, m - 1);
+  const x = clamp(gx - 0.5, 0, n - 1);
+  const y = clamp(gy - 0.5, 0, m - 1);
   const x0 = Math.floor(x);
   const y0 = Math.floor(y);
   const x1 = Math.min(x0 + 1, n - 1);
@@ -238,7 +242,8 @@ export function smoothPm25Grid3x3(values: number[][]): number[][] {
 
 /**
  * Shift a scalar field by wind displacement (one pass, bilinear sample).
- * Displacement in grid-index units, clamped to maxCells.
+ * Displacement is in grid-index units and clamped to maxCells. Fractional
+ * source indices use fx/fy so the sample sits between neighboring cells.
  */
 export function warpFieldByWind(
   field: number[][],
@@ -263,9 +268,7 @@ export function warpFieldByWind(
   const out: number[][] = [];
   for (let yi = 0; yi < m; yi += 1) {
     const row: number[] = [];
-    const lat = grid.latAsc[yi];
     for (let xi = 0; xi < n; xi += 1) {
-      const lon = grid.lonAsc[xi];
       const srcY = yi - dRow;
       const srcX = xi - dCol;
       if (srcY < 0 || srcY > m - 1 || srcX < 0 || srcX > n - 1) {
@@ -278,19 +281,13 @@ export function warpFieldByWind(
       const x1 = Math.min(x0 + 1, n - 1);
       const fy = srcY - y0;
       const fx = srcX - x0;
-      const lat0 = grid.latAsc[y0];
-      const lat1 = grid.latAsc[y1];
-      const lon0 = grid.lonAsc[x0];
-      const lon1 = grid.lonAsc[x1];
       const v00 = field[y0][x0];
       const v01 = field[y0][x1];
       const v10 = field[y1][x0];
       const v11 = field[y1][x1];
-      const latT = clamp((lat - lat0) / (lat1 - lat0 || 1), 0, 1);
-      const lonT = clamp((lon - lon0) / (lon1 - lon0 || 1), 0, 1);
-      const top = v00 * (1 - lonT) + v01 * lonT;
-      const bottom = v10 * (1 - lonT) + v11 * lonT;
-      row.push(top * (1 - latT) + bottom * latT);
+      const top = v00 * (1 - fx) + v01 * fx;
+      const bottom = v10 * (1 - fx) + v11 * fx;
+      row.push(top * (1 - fy) + bottom * fy);
     }
     out.push(row);
   }

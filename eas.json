@@ -11,10 +11,17 @@
     },
     "preview": {
       "distribution": "internal",
-      "environment": "preview"
+      "environment": "preview",
+      "env": {
+        "RSC_PRODUCTION_BUILD": "1"
+      }
     },
     "production": {
-      "environment": "production"
+      "autoIncrement": true,
+      "environment": "production",
+      "env": {
+        "RSC_PRODUCTION_BUILD": "1"
+      }
     }
   },
   "submit": {

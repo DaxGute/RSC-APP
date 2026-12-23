@@ -1,5 +1,3 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
-
 # dependencies
 node_modules/
 
@@ -34,9 +32,27 @@ yarn-error.*
 .env
 .env*.local
 
+# IDE
+.idea/
+*.iml
+
+# local tooling / generated caches
+supabase/.temp/
+*.log
+*.apk
+*.aab
+*.ipa
+
+# Firebase Android app config. Download from Firebase; do not commit.
+google-services.json
+
 # typescript
 *.tsbuildinfo
 
 # generated native folders
 /ios
 /android
+
+# Migration notes, screenshots, and recordings stay off the release tree
+android-migration/
+MIGRATION_HANDOFF.md

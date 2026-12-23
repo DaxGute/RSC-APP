@@ -149,6 +149,7 @@ export function formatAnalogTimestamp(iso: string, locale?: string): string {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    timeZone: 'America/Los_Angeles',
   });
 }
 

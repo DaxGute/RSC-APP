@@ -10,6 +10,7 @@ import {
   InteractionManager,
   LayoutChangeEvent,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +19,18 @@ import {
 } from 'react-native';
 import Mapbox from '@rnmapbox/maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  GLOBAL_LANGUAGE_SWITCH_CLEARANCE,
+  GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT,
+} from '../../shell/GlobalLanguageSwitch';
+import {
+  MAP_CHROME_GAP,
+  MAP_CHROME_SIDE_INSET,
+  MAPBOX_INFO_VIEW_HEIGHT,
+  MAPBOX_LOGO_HEIGHT,
+  ornamentTopAlignedWithChrome,
+} from '../../../lib/map/mapboxOrnaments';
 
 import { useAppLanguage } from '../../../contexts/LanguageProvider';
 import { KrigingHeatmapLayer } from '../KrigingHeatmapLayer';
@@ -54,19 +67,20 @@ import {
   formatProjectionHeader,
   minutesAheadForStep,
   modelProjectionContent,
+  projectionMajorLabel,
   PROJECTION_FRAME_COUNT,
   PROJECTION_FUTURE_STEPS,
-  PROJECTION_MAJOR_LABELS,
   PROJECTION_MAJOR_STEP_INDICES,
+  translateProjectionStatus,
   type ModelProjectionContent,
 } from '../../../lib/map/projection/modelProjectionContent';
 import { resolveHeatmapGridRows } from '../../../lib/map/recomputeKriging';
 import type { SensorPoint } from '../../../lib/map/sensorTypes';
 
 /** Matches `App.tsx` tab bar — overlay sits above the tab bar. */
-const ROOT_TAB_BAR_RESERVED_HEIGHT = 78;
+const ROOT_TAB_BAR_RESERVED_HEIGHT = 62;
 const ROOT_TAB_BAR_TOP_RADIUS = 16;
-/** Below language switch (190) and tab bar (200). */
+/** Below the root tab bar (200). The language pill is a later root sibling and paints above this overlay. */
 const MODEL_PROJECTION_OVERLAY_Z_INDEX = 150;
 
 /** Wired from App.tsx when the map tab Model button opens the projection overlay. */
@@ -307,7 +321,8 @@ export function ModelProjectionMap({
   const displayOpacity = Math.max(0.5, (activeFrame?.opacityScale ?? 1) * (1 - uncertainty * 0.55));
   const minutesAhead = activeFrame?.minutesAhead ?? minutesAheadForStep(selectedStep);
   const loadProgressDisplay = Math.max(0.04, Math.min(1, loadProgress));
-  const projectionHeader = formatProjectionHeader(minutesAhead);
+  const projectionHeader = formatProjectionHeader(minutesAhead, language);
+  const shownLoadMessage = translateProjectionStatus(loadMessage, language);
   const maxSelectableStep =
     precomputedFrames && precomputedFrames.length > 1 ? precomputedFrames.length - 1 : 0;
   const stepNavEnabled = heatmapAvailable && !loading && maxSelectableStep > 0;
@@ -372,9 +387,17 @@ export function ModelProjectionMap({
   if (!visible) return null;
 
   return (
-    <View style={styles.overlay} pointerEvents="box-none">
+    <View
+      style={[
+        styles.overlay,
+        {
+          bottom: 8 + 6 + 22 + 6 + Math.max(insets.bottom, 10),
+        },
+      ]}
+      pointerEvents="box-none"
+    >
       <View style={styles.root} pointerEvents="auto">
-        <View style={[styles.header, { paddingTop: Math.max(insets.top, 8) + 4 }]}>
+        <View style={[styles.header, { paddingTop: insets.top + GLOBAL_LANGUAGE_SWITCH_CLEARANCE }]}>
           <View style={styles.headerTextCol}>
             <View style={styles.titleRow}>
               <View style={styles.experimentalBadge}>
@@ -396,12 +419,14 @@ export function ModelProjectionMap({
             <Text style={styles.subtitle}>{content.shortBlurb}</Text>
             {!loading && analogQuality ? (
               <Text style={styles.meta}>
-                {analogQuality.topKCount} matches from {analogQuality.librarySampleCount} library
-                samples
-                {analogQuality.meanTopKDistance != null
-                  ? ` · avg distance ${analogQuality.meanTopKDistance.toFixed(0)}`
-                  : ''}
-                {analogQuality.usedWeakFallback ? ' · includes recent-trend blend' : ''}
+                {content.matchSummary(
+                  analogQuality.topKCount,
+                  analogQuality.librarySampleCount,
+                  analogQuality.meanTopKDistance != null
+                    ? analogQuality.meanTopKDistance.toFixed(0)
+                    : null,
+                  analogQuality.usedWeakFallback,
+                )}
               </Text>
             ) : null}
           </View>
@@ -410,7 +435,7 @@ export function ModelProjectionMap({
             hitSlop={12}
             style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
             accessibilityRole="button"
-            accessibilityLabel="Close model projection"
+            accessibilityLabel={content.closeA11y}
           >
             <Ionicons name="close" size={22} color="#334155" />
           </Pressable>
@@ -419,7 +444,7 @@ export function ModelProjectionMap({
         {!heatmapAvailable ? (
           <View style={styles.unavailableBanner}>
             <Ionicons name="cloud-offline-outline" size={16} color="#475569" />
-            <Text style={styles.unavailableText}>Current heatmap unavailable.</Text>
+            <Text style={styles.unavailableText}>{content.heatmapUnavailable}</Text>
           </View>
         ) : null}
 
@@ -428,8 +453,8 @@ export function ModelProjectionMap({
             <Ionicons name="information-circle-outline" size={16} color="#92400e" />
             <Text style={styles.fallbackText}>
               {__DEV__ && windErrorMessage
-                ? `Wind correction unavailable: ${windErrorMessage}`
-                : 'Wind correction unavailable. Analog projection only.'}
+                ? content.windUnavailableDetail(windErrorMessage)
+                : content.windUnavailable}
             </Text>
           </View>
         ) : null}
@@ -438,8 +463,7 @@ export function ModelProjectionMap({
           <View style={styles.fallbackBanner}>
             <Ionicons name="stats-chart-outline" size={16} color="#92400e" />
             <Text style={styles.fallbackText}>
-              Limited analog match — blending with recent trend (
-              {Math.round(analogQuality.weakFallbackWeight * 100)}%).
+              {content.limitedAnalog(Math.round(analogQuality.weakFallbackWeight * 100))}
             </Text>
           </View>
         ) : null}
@@ -450,8 +474,20 @@ export function ModelProjectionMap({
               style={styles.map}
               styleURL={Mapbox.StyleURL.Street}
               compassEnabled={false}
-              logoEnabled={false}
-              attributionEnabled={false}
+              compassPosition={{ bottom: 8, left: 8 }}
+              logoEnabled
+              attributionEnabled
+              logoPosition={{
+                top: ornamentTopAlignedWithChrome(8, MAPBOX_LOGO_HEIGHT),
+                left: MAP_CHROME_SIDE_INSET + GLOBAL_LANGUAGE_SWITCH_PILL_HEIGHT + MAP_CHROME_GAP,
+              }}
+              attributionPosition={{
+                top: ornamentTopAlignedWithChrome(
+                  8,
+                  Platform.OS === 'ios' ? MAPBOX_INFO_VIEW_HEIGHT : MAPBOX_LOGO_HEIGHT,
+                ),
+                right: MAP_CHROME_SIDE_INSET,
+              }}
               scaleBarEnabled={false}
               rotateEnabled={false}
               pitchEnabled={false}
@@ -492,7 +528,7 @@ export function ModelProjectionMap({
           {loading ? (
             <View style={styles.loadingOverlay} pointerEvents="none">
               <ActivityIndicator size="large" color="#475569" />
-              <Text style={styles.loadingText}>{loadMessage}</Text>
+              <Text style={styles.loadingText}>{shownLoadMessage}</Text>
               <View style={styles.progressTrack}>
                 <View style={[styles.progressFill, { width: `${loadProgressDisplay * 100}%` }]} />
               </View>
@@ -510,7 +546,7 @@ export function ModelProjectionMap({
           ) : null}
         </View>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+        <View style={[styles.footer, { paddingBottom: 8 }]}>
           <View style={styles.stepNavRow}>
             <Pressable
               onPress={stepBack}
@@ -521,7 +557,7 @@ export function ModelProjectionMap({
                 pressed && stepNavEnabled && selectedStep > 0 && styles.stepNavBtnPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Previous hour"
+              accessibilityLabel={content.previousHourA11y}
             >
               <Ionicons
                 name="chevron-back"
@@ -551,7 +587,7 @@ export function ModelProjectionMap({
                   styles.stepNavBtnPressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Next hour"
+              accessibilityLabel={content.nextHourA11y}
             >
               <Text
                 style={[
@@ -584,7 +620,7 @@ export function ModelProjectionMap({
                   (loading || stepIndex > maxSelectableStep) && styles.tickBtnDisabled,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel={PROJECTION_MAJOR_LABELS[idx]}
+                accessibilityLabel={projectionMajorLabel(idx, language)}
                 accessibilityState={{
                   selected: selectedStep === stepIndex,
                   disabled: loading || stepIndex > maxSelectableStep,
@@ -597,7 +633,7 @@ export function ModelProjectionMap({
                     (loading || stepIndex > maxSelectableStep) && styles.tickLabelDisabled,
                   ]}
                 >
-                  {PROJECTION_MAJOR_LABELS[idx]}
+                  {projectionMajorLabel(idx, language)}
                 </Text>
               </Pressable>
             ))}

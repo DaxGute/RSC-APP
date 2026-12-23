@@ -7,6 +7,7 @@
  * - hour-of-day historical priors from the analog library.
  */
 
+import { pacificHour } from '../../../shell/pacificTime';
 import type { CurrentKrigingRow } from '../../../shell/supabase';
 import {
   type ForecastWindGridByTime,
@@ -153,7 +154,7 @@ function buildClimatologyPrior(
     const zoneEast: number[] = [];
     let totalCount = 0;
     for (const s of samples) {
-      const h = new Date(s.timeMs).getHours();
+      const h = pacificHour(new Date(s.timeMs));
       if (h !== anchorHour) continue;
       const d = s.futureDeltaByStep[step];
       if (!d) continue;
@@ -349,7 +350,7 @@ export function generateAnalogProjectionFrames({
     return { frames: [], analogCount: 0, windAvailable: windOk, quality };
   }
 
-  const anchorHour = new Date(nowMs).getHours();
+  const anchorHour = pacificHour(new Date(nowMs));
   const prior = buildClimatologyPrior(library.samples, anchorHour);
   const stepCtx: StepBuildContext = {
     nowPm25,

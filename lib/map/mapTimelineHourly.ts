@@ -1,7 +1,14 @@
 /**
  * Hourly bucket helpers for the map tab historical scrubber (Day mode).
  * Builds slot ISO lists and chart points for the rolling Today and calendar-day views.
+ * Hour and day boundaries follow America/Los_Angeles.
  */
+
+import {
+  alignPacificMsDownToHour,
+  generatePacificCalendarDayHourlySlotIsos,
+  pacificHour,
+} from '../shell/pacificTime';
 
 /** Duration of one map timeline bucket (1 hour). */
 export const HOUR_MS = 60 * 60 * 1000;
@@ -32,30 +39,50 @@ export type TimelineChart = {
   selectedPosition: number | null;
 };
 
-/** Floor local ms to the start of its calendar hour. */
+/** Floor ms to the start of its Pacific hour. */
 function alignLocalMsDownToHour(ms: number): number {
-  const d = new Date(ms);
-  d.setMinutes(0, 0, 0);
-  return d.getTime();
+  return alignPacificMsDownToHour(ms);
 }
 
-const DAY_SCRUBBER_TICK_TARGETS: Array<{ hour: number; label: string }> = [
-  { hour: 6, label: '6a' },
-  { hour: 0, label: '12a' },
-  { hour: 18, label: '6p' },
-  { hour: 12, label: '12p' },
-];
+/**
+ * Skew allowance in front of the first Today hour.
+ * Pipeline stamps land a few seconds after the hour, and client clocks can run ahead of `time`.
+ */
+export const TIMELINE_EDGE_BUFFER_MS = 15 * 60 * 1000;
 
-function dayScrubberTicks(slotIsos: string[]): TimelineChartTick[] {
+/** Pacific hour containing (now − 24h). This is the first bucket on the Today scrubber. */
+export function rollingTodayWindowStartMs(nowMs = Date.now()): number {
+  return alignLocalMsDownToHour(nowMs - 24 * HOUR_MS);
+}
+
+/** Inclusive query start for Today: first scrubber hour, minus the skew buffer. */
+export function rollingTodayQueryFromMs(nowMs = Date.now()): number {
+  return rollingTodayWindowStartMs(nowMs) - TIMELINE_EDGE_BUFFER_MS;
+}
+
+const DAY_SCRUBBER_TICK_HOURS = [6, 0, 18, 12] as const;
+
+function defaultDayScrubberTickLabel(hour: number): string {
+  if (hour === 0) return '12a';
+  if (hour === 12) return '12p';
+  if (hour < 12) return `${hour}a`;
+  return `${hour - 12}p`;
+}
+
+function dayScrubberTicks(
+  slotIsos: string[],
+  labelForHour: (hour: number) => string = defaultDayScrubberTickLabel,
+): TimelineChartTick[] {
   if (slotIsos.length === 0) return [];
   const n = Math.max(1, slotIsos.length);
-  return DAY_SCRUBBER_TICK_TARGETS.map(({ hour, label }) => {
+  return DAY_SCRUBBER_TICK_HOURS.map((hour) => {
+    const label = labelForHour(hour);
     let bestIdx = 0;
     let bestDist = Number.POSITIVE_INFINITY;
     for (let i = 0; i < slotIsos.length; i += 1) {
       const d = new Date(slotIsos[i]);
       if (!Number.isFinite(d.getTime())) continue;
-      const dist = Math.abs(d.getHours() - hour);
+      const dist = Math.abs(pacificHour(d) - hour);
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = i;
@@ -100,26 +127,18 @@ function matchReadingToHourSlot(
   return { avgAqi: 0, selectableTime: null };
 }
 
-/** 24 hour-top ISO strings for a local calendar day. */
+/** Hour-top ISO strings for a Pacific calendar day, including DST length changes. */
 export function generateLocalCalendarDayHourlySlotIsos(dayKey: string): string[] {
-  const parts = dayKey.split('-').map((x) => Number.parseInt(x, 10));
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return [];
-  const [y, mo, da] = parts;
-  const out: string[] = [];
-  for (let hour = 0; hour < 24; hour += 1) {
-    out.push(new Date(y, mo - 1, da, hour, 0, 0, 0).toISOString());
-  }
-  return out;
+  return generatePacificCalendarDayHourlySlotIsos(dayKey);
 }
 
 /**
  * Hour-top ISO strings for the rolling "Today" chart.
- * Strict last-24h floor through min(now, latest reading), aligned to hour boundaries.
+ * First slot is the Pacific hour containing (now − 24h); last slot follows the latest reading.
  */
-export function generateRolling24hHourlySlotIsos(averagePairs: AvgAqiPair[]): string[] {
-  const nowMs = Date.now();
+export function generateRolling24hHourlySlotIsos(averagePairs: AvgAqiPair[], nowMs = Date.now()): string[] {
   const strictStart = nowMs - 24 * HOUR_MS;
-  let t = alignLocalMsDownToHour(strictStart);
+  let t = rollingTodayWindowStartMs(nowMs);
 
   let maxDataMs = -Infinity;
   for (const p of averagePairs) {
@@ -168,6 +187,7 @@ export function buildHourlyTimelineChart(
   slotIsos: string[],
   averagePairs: AvgAqiPair[],
   selectedTimeIso: string | null,
+  labelForHour?: (hour: number) => string,
 ): TimelineChart {
   const sortedSlots = [...slotIsos]
     .filter((iso) => Number.isFinite(new Date(iso).getTime()))
@@ -184,7 +204,7 @@ export function buildHourlyTimelineChart(
     };
   });
 
-  const ticks = dayScrubberTicks(sortedSlots);
+  const ticks = dayScrubberTicks(sortedSlots, labelForHour);
 
   const selectedIndex =
     selectedTimeIso && sortedSlots.length > 0
