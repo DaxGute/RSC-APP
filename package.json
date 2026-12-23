@@ -6,7 +6,7 @@
     "start": "expo start",
     "start:localhost": "expo start --localhost",
     "android": "expo run:android",
-    "test": "node --experimental-strip-types --test lib/shell/supabasePublicKey.test.ts lib/shell/reminderDelivery.test.ts lib/shell/airQualityBreakpoints.test.ts lib/graph/aqiCalendarData.test.ts lib/map/heatmapFieldMorph.test.ts lib/map/mapTimelineHourly.test.ts",
+    "test": "node --experimental-strip-types --import ./scripts/registerTsExt.mjs --test lib/shell/supabasePublicKey.test.ts lib/shell/reminderDelivery.test.ts lib/shell/airQualityBreakpoints.test.ts lib/shell/pacificTime.test.ts lib/graph/aqiCalendarData.test.ts lib/map/heatmapFieldMorph.test.ts lib/map/mapTimelineHourly.test.ts",
     "typecheck": "tsc --noEmit",
     "ios": "expo run:ios",
     "ios:sim": "REACT_NATIVE_PACKAGER_HOSTNAME=localhost expo run:ios",

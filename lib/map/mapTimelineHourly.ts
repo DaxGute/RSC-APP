@@ -1,7 +1,14 @@
 /**
  * Hourly bucket helpers for the map tab historical scrubber (Day mode).
  * Builds slot ISO lists and chart points for the rolling Today and calendar-day views.
+ * Hour and day boundaries follow America/Los_Angeles.
  */
+
+import {
+  alignPacificMsDownToHour,
+  generatePacificCalendarDayHourlySlotIsos,
+  pacificHour,
+} from '../shell/pacificTime';
 
 /** Duration of one map timeline bucket (1 hour). */
 export const HOUR_MS = 60 * 60 * 1000;
@@ -32,11 +39,9 @@ export type TimelineChart = {
   selectedPosition: number | null;
 };
 
-/** Floor local ms to the start of its calendar hour. */
+/** Floor ms to the start of its Pacific hour. */
 function alignLocalMsDownToHour(ms: number): number {
-  const d = new Date(ms);
-  d.setMinutes(0, 0, 0);
-  return d.getTime();
+  return alignPacificMsDownToHour(ms);
 }
 
 /**
@@ -45,7 +50,7 @@ function alignLocalMsDownToHour(ms: number): number {
  */
 export const TIMELINE_EDGE_BUFFER_MS = 15 * 60 * 1000;
 
-/** Local hour containing (now − 24h). This is the first bucket on the Today scrubber. */
+/** Pacific hour containing (now − 24h). This is the first bucket on the Today scrubber. */
 export function rollingTodayWindowStartMs(nowMs = Date.now()): number {
   return alignLocalMsDownToHour(nowMs - 24 * HOUR_MS);
 }
@@ -77,7 +82,7 @@ function dayScrubberTicks(
     for (let i = 0; i < slotIsos.length; i += 1) {
       const d = new Date(slotIsos[i]);
       if (!Number.isFinite(d.getTime())) continue;
-      const dist = Math.abs(d.getHours() - hour);
+      const dist = Math.abs(pacificHour(d) - hour);
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = i;
@@ -122,21 +127,14 @@ function matchReadingToHourSlot(
   return { avgAqi: 0, selectableTime: null };
 }
 
-/** 24 hour-top ISO strings for a local calendar day. */
+/** Hour-top ISO strings for a Pacific calendar day, including DST length changes. */
 export function generateLocalCalendarDayHourlySlotIsos(dayKey: string): string[] {
-  const parts = dayKey.split('-').map((x) => Number.parseInt(x, 10));
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return [];
-  const [y, mo, da] = parts;
-  const out: string[] = [];
-  for (let hour = 0; hour < 24; hour += 1) {
-    out.push(new Date(y, mo - 1, da, hour, 0, 0, 0).toISOString());
-  }
-  return out;
+  return generatePacificCalendarDayHourlySlotIsos(dayKey);
 }
 
 /**
  * Hour-top ISO strings for the rolling "Today" chart.
- * First slot is the local hour containing (now − 24h); last slot follows the latest reading.
+ * First slot is the Pacific hour containing (now − 24h); last slot follows the latest reading.
  */
 export function generateRolling24hHourlySlotIsos(averagePairs: AvgAqiPair[], nowMs = Date.now()): string[] {
   const strictStart = nowMs - 24 * HOUR_MS;

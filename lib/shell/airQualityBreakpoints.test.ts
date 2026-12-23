@@ -5,6 +5,8 @@ import {
   aqiCategory,
   aqiMeetsReminderThreshold,
   aqiToPm25,
+  meanPm25ToAqi,
+  meanValidPm25,
   pm25BreakpointCategory,
   pm25ToAqi,
   reminderBandToAqiThreshold,
@@ -26,6 +28,15 @@ test('pm25ToAqi truncates to 0.1 µg/m³ and maps EPA breakpoints', () => {
   assert.equal(pm25ToAqi(125.5), 201);
   assert.equal(pm25ToAqi(500.4), 500);
   assert.equal(pm25ToAqi(500.5), 500);
+});
+
+test('meanPm25ToAqi averages valid PM2.5 before EPA conversion', () => {
+  assert.equal(meanValidPm25([9.0, 9.2]), 9.1);
+  assert.equal(meanPm25ToAqi([9.0, 9.2]), 51);
+  assert.equal(pm25ToAqi(9.0), 50);
+  assert.equal(pm25ToAqi(9.2), 51);
+  assert.equal(meanPm25ToAqi([9.0, null, Number.NaN, -1, 9.2]), 51);
+  assert.equal(meanPm25ToAqi([null, undefined]), null);
 });
 
 test('aqiToPm25 inverts rounded AQI within each EPA segment', () => {

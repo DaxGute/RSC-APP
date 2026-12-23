@@ -4,6 +4,7 @@
  */
 
 import type { AppLanguage } from '../../contexts/appLanguage';
+import { PACIFIC_TIME_ZONE, pacificParts } from '../shell/pacificTime';
 
 const EN_MONTH_ABBRS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const ES_MONTH_ABBRS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'] as const;
@@ -310,14 +311,16 @@ export function monthAbbrForChart(monthIndex: number, language: AppLanguage): st
 
 /** Month-mode scrub marker on the map timeline (e.g. `15 May 24` / `May 15, 24`). */
 export function formatMapScrubMonthDate(date: Date, language: AppLanguage, localeTag: string): string {
+  const parts = pacificParts(date);
   if (language === 'es') {
-    const abbr = monthAbbrForChart(date.getMonth(), language);
-    const yy = String(date.getFullYear()).slice(-2);
-    return `${date.getDate()} ${abbr} ${yy}`;
+    const abbr = monthAbbrForChart(parts.month - 1, language);
+    const yy = String(parts.year).slice(-2);
+    return `${parts.day} ${abbr} ${yy}`;
   }
   return date.toLocaleDateString(localeTag, {
     month: 'short',
     day: 'numeric',
     year: '2-digit',
+    timeZone: PACIFIC_TIME_ZONE,
   });
 }

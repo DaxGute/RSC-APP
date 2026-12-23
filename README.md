@@ -81,7 +81,8 @@ Do not change the bundle identifier, Android package, or store versions without 
 - Live PurpleAir and Clarity rows are polled about every 30 seconds.
 - The map interpolates PM2.5 on device with ordinary kriging, then pins, blends, and clamps values near sensors. Heatmaps use a 40×40 grid.
 - Displayed AQI is converted from PM2.5 with the EPA breakpoint table in `lib/shell/airQualityBreakpoints.ts`. PM2.5 is truncated to 0.1 µg/m³ before conversion; AQI is rounded to an integer.
-- Civil dates and “Today” currently follow the device timezone.
+- Civil dates, daily aggregation windows, and “Today” follow America/Los_Angeles, including daylight saving transitions.
+- Daily and multi-sensor AQI averages valid PM2.5 first, then converts the mean with the EPA table.
 - Alerts store a user-picked map coordinate, threshold, cooldown, and push token. They do not use device GPS.
 - The +0h to +5h projection is an experimental research preview, not an official forecast.
 

@@ -34,13 +34,13 @@ import { dateKeyFromIso } from '../../lib/graph/aqiCalendarData';
 import {
   buildAverageAqiTimeseries,
   computeRollingWeekHourlyAverages,
-  dateKeyLocal,
   enumerateDaysInMonth,
   monthKeyFromDate,
   ROLLING_WEEK_DAYS,
 } from '../../lib/graph/aqiHourlyAggregation';
 import type { ClarityRow, PurpleAirRow } from '../../lib/shell/supabase';
-import { AQI_CATEGORY_BANDS, AQI_INDEX_MAX, aqiCategoryBinIndex, pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
+import { AQI_CATEGORY_BANDS, AQI_INDEX_MAX, aqiCategoryBinIndex, meanPm25ToAqi, pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
+import { pacificParts, trailingPacificDayKeys } from '../../lib/shell/pacificTime';
 import { fetchDailySensorAqiCalendarRows, fetchSensorReadingsBetweenRecordedTimes } from '../../lib/shell/fetchAirQuality';
 import { PM25_MONTHLY_TREND } from '../../lib/graph/ssfTrendsData';
 import { useAppLanguage } from '../../contexts/LanguageProvider';
@@ -162,11 +162,7 @@ const PAST_30_DAYS = 'past-30';
 const PAST_YEAR = 'past-year';
 
 function trailingDayKeys(dayCount: number, now = new Date()): string[] {
-  const keys: string[] = [];
-  for (let offset = dayCount - 1; offset >= 0; offset -= 1) {
-    keys.push(dateKeyLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset)));
-  }
-  return keys;
+  return trailingPacificDayKeys(dayCount, now);
 }
 
 /** Monthly means for the trailing 365 local days. Partial months stay in the series so the span is a full year. */
@@ -244,20 +240,21 @@ function buildDailyAqiList(
   for (const row of rows) {
     const dayKey = dateKeyFromIso(row.time);
     if (!dayKey) continue;
-    const aqi = Number.isFinite(Number(row.aqi)) ? Number(row.aqi) : pm25ToAqi(row.pm25);
-    if (aqi == null || !Number.isFinite(aqi)) continue;
     const bucket = byDay.get(dayKey) ?? { aqi: [], pm25: [] };
-    bucket.aqi.push(aqi);
-    if (row.pm25 != null && Number.isFinite(row.pm25)) bucket.pm25.push(row.pm25);
+    if (row.pm25 != null && Number.isFinite(row.pm25) && row.pm25 >= 0) bucket.pm25.push(row.pm25);
+    const storedAqi = Number.isFinite(Number(row.aqi)) ? Number(row.aqi) : pm25ToAqi(row.pm25);
+    if (storedAqi != null && Number.isFinite(storedAqi)) bucket.aqi.push(storedAqi);
+    if (bucket.pm25.length === 0 && bucket.aqi.length === 0) continue;
     byDay.set(dayKey, bucket);
   }
   return [...byDay.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([dayKey, bucket]) => ({
-      dayKey,
-      aqi: average(bucket.aqi) ?? 0,
-      pm25: average(bucket.pm25),
-    }));
+    .flatMap(([dayKey, bucket]) => {
+      const pm25 = average(bucket.pm25);
+      const aqi = meanPm25ToAqi(bucket.pm25) ?? average(bucket.aqi);
+      if (aqi == null || !Number.isFinite(aqi)) return [];
+      return [{ dayKey, aqi, pm25 }];
+    });
 }
 
 function groupStats(days: DailyAqi[], keyOf: (dayKey: string) => string): { means: number[]; peaks: number[] } {
@@ -831,7 +828,7 @@ export function AqiGraphScreen({
   const [page, setPage] = useState(INITIAL_RANGE);
   const [morph, setMorph] = useState<{ from: number; to: number } | null>(null);
   const [monthKey, setMonthKey] = useState(PAST_30_DAYS);
-  const [monthViewYear, setMonthViewYear] = useState(() => new Date().getFullYear());
+  const [monthViewYear, setMonthViewYear] = useState(() => pacificParts(new Date()).year);
   const [yearView, setYearView] = useState<number | typeof PAST_YEAR>(PAST_YEAR);
   const [openSelect, setOpenSelect] = useState<null | 'month' | 'monthYear' | 'chartYear'>(null);
   const [segmentWidth, setSegmentWidth] = useState(0);
@@ -915,7 +912,7 @@ export function AqiGraphScreen({
   useEffect(() => {
     if (availableYears.length === 0) return;
     if (typeof yearView === 'number' && !availableYears.includes(yearView)) {
-      const currentYear = new Date().getFullYear();
+      const currentYear = pacificParts(new Date()).year;
       const completeYears = availableYears.filter((year) => year !== currentYear);
       setYearView(completeYears[completeYears.length - 1] ?? PAST_YEAR);
     }
@@ -939,8 +936,8 @@ export function AqiGraphScreen({
 
   const yearSeries = useMemo<SeriesPoint[]>(() => {
     if (yearView === PAST_YEAR) return pastYearMonthSeries(dailyHistory);
-    const now = new Date();
-    const lastMonth = yearView === now.getFullYear() ? now.getMonth() : 11;
+    const nowParts = pacificParts(new Date());
+    const lastMonth = yearView === nowParts.year ? nowParts.month - 1 : 11;
     const points: SeriesPoint[] = [];
     for (let monthIndex = 0; monthIndex <= lastMonth; monthIndex += 1) {
       const key = `${yearView}-${`${monthIndex + 1}`.padStart(2, '0')}`;
@@ -1087,7 +1084,7 @@ export function AqiGraphScreen({
       copy.percentileCleanestYear,
       null,
     ];
-    const currentYear = new Date().getFullYear();
+    const currentYear = pacificParts(new Date()).year;
     return ranges.map((points, index) => {
       const values = points.map((point) => point.aqi).filter((value): value is number => value != null);
       const mean = average(values);
@@ -1212,9 +1209,9 @@ export function AqiGraphScreen({
       setMonthKey((current) => {
         const now = new Date();
         const currentKey = monthKeyFromDate(now);
-        if (current === PAST_30_DAYS && year === now.getFullYear()) return PAST_30_DAYS;
+        if (current === PAST_30_DAYS && year === pacificParts(now).year) return PAST_30_DAYS;
         const months = completeMonthKeys(availableMonthKeys, year, currentKey);
-        if (months.length === 0) return year === now.getFullYear() ? PAST_30_DAYS : current;
+        if (months.length === 0) return year === pacificParts(now).year ? PAST_30_DAYS : current;
         const parsed = parseMonthKey(current);
         const sameMonth = parsed ? `${year}-${String(parsed.monthIndex + 1).padStart(2, '0')}` : null;
         if (sameMonth && months.includes(sameMonth)) return sameMonth;
@@ -1237,7 +1234,7 @@ export function AqiGraphScreen({
   const yearMenuOptions: SelectOption[] = [...availableYears]
     .reverse()
     .map((year) => ({ value: String(year), label: String(year) }));
-  const currentYear = new Date().getFullYear();
+  const currentYear = pacificParts(new Date()).year;
   const chartYearOptions: SelectOption[] = [
     { value: PAST_YEAR, label: copy.pastYear },
     ...availableYears
@@ -1255,7 +1252,7 @@ export function AqiGraphScreen({
   const selectMonthOption = (value: string) => {
     setMonthKey(value);
     if (value === PAST_30_DAYS) {
-      setMonthViewYear(new Date().getFullYear());
+      setMonthViewYear(pacificParts(new Date()).year);
       return;
     }
     const parsed = parseMonthKey(value);

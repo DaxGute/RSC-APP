@@ -29,7 +29,18 @@ import {
   fetchSensorReadingsBetweenRecordedTimes,
 } from '../../lib/shell/fetchAirQuality';
 import { sourcesInOrder, type MapLoadSource } from '../../lib/shell/mapLoadActivity';
-import { pm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
+import { meanPm25ToAqi } from '../../lib/shell/airQualityBreakpoints';
+import {
+  addPacificDays,
+  dateKeyPacific,
+  PACIFIC_TIME_ZONE,
+  pacificDateFromYmd,
+  pacificDayBoundsIso,
+  pacificDayKeyFromOffset,
+  pacificDaysInMonth,
+  pacificMonthStartDate,
+  pacificParts,
+} from '../../lib/shell/pacificTime';
 import { useAirQualityReminder } from '../../hooks/useAirQualityReminder';
 import type { AqiNotificationOpen } from '../../hooks/useAqiNotificationOpen';
 import {
@@ -103,27 +114,24 @@ function tabBarOverlap(bottomInset: number): number {
   return Math.max(0, tabBarHeight - ROOT_TAB_BAR_RESERVED_HEIGHT);
 }
 
-/** Month chart buckets: use stored AQI or derive from PM2.5 when needed. */
-function resolveRowAqi(row: DailySensorAqiRow): number | null {
-  if (row.aqi != null && Number.isFinite(row.aqi)) return row.aqi;
-  if (row.pm25 != null && Number.isFinite(row.pm25)) {
-    const derived = pm25ToAqi(row.pm25);
-    return derived != null && Number.isFinite(derived) ? derived : null;
-  }
-  return null;
+/** Daily AQI from mean valid PM2.5, falling back to stored AQI when PM2.5 is missing. */
+function dailyBucketAqi(pm25Values: number[], aqiFallback: number[]): number | null {
+  const fromPm = meanPm25ToAqi(pm25Values);
+  if (fromPm != null && Number.isFinite(fromPm)) return fromPm;
+  if (aqiFallback.length === 0) return null;
+  const meanAqi = aqiFallback.reduce((sum, value) => sum + value, 0) / aqiFallback.length;
+  return Number.isFinite(meanAqi) ? meanAqi : null;
 }
 
-/** Local calendar date key `YYYY-MM-DD` for bucket grouping and Today checks. */
+/** Pacific calendar date key `YYYY-MM-DD` for bucket grouping and Today checks. */
 function dateKeyLocal(date: Date): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, '0');
-  const d = `${date.getDate()}`.padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return dateKeyPacific(date);
 }
 
-/** Local calendar month key `YYYY-MM` for month-filter chart buckets. */
+/** Pacific calendar month key `YYYY-MM` for month-filter chart buckets. */
 function monthKeyLocal(date: Date): string {
-  return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, '0')}`;
+  const parts = pacificParts(date);
+  return `${parts.year}-${`${parts.month}`.padStart(2, '0')}`;
 }
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -131,12 +139,12 @@ const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 /** Parses submenu labels like "Mar '24" into the first day of that month. */
 function monthLabelToStartDate(label: string): Date {
   const now = new Date();
-  if (label === 'This Month') return new Date(now.getFullYear(), now.getMonth(), 1);
+  if (label === 'This Month') return pacificMonthStartDate(now);
   const m = label.match(/^([A-Za-z]{3}) '(\d{2})$/);
-  if (!m) return new Date(now.getFullYear(), now.getMonth(), 1);
+  if (!m) return pacificMonthStartDate(now);
   const monthIdx = MONTH_LABELS.findIndex((mm) => mm === m[1]);
   const y = 2000 + Number.parseInt(m[2], 10);
-  return new Date(y, Math.max(0, monthIdx), 1);
+  return pacificDateFromYmd(y, Math.max(0, monthIdx) + 1, 1);
 }
 
 /** Maps "Today", "Yesterday", "N Days Ago" to days-back offset from local midnight. */
@@ -179,60 +187,46 @@ function latestRecordedTimeFromTimeseries(series: Array<{ time: string }>): stri
   return latest;
 }
 
-/** Local midnight bounds for a day N days before today (used when loading past-day scrub data). */
+/** Pacific day bounds for a day N days before today (used when loading past-day scrub data). */
 function localDayBoundsForOffset(daysAgo: number): { startIso: string; endIso: string; dayKey: string } {
-  const start = new Date();
-  start.setDate(start.getDate() - daysAgo);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setHours(23, 59, 59, 999);
+  const dayKey = pacificDayKeyFromOffset(daysAgo);
+  const bounds = pacificDayBoundsIso(dayKey);
   return {
-    startIso: start.toISOString(),
-    endIso: end.toISOString(),
-    dayKey: dateKeyLocal(start),
+    startIso: bounds?.startIso ?? new Date().toISOString(),
+    endIso: bounds?.endIso ?? new Date().toISOString(),
+    dayKey,
   };
 }
 
-/**
- * Lower bound for `daily_sensor_aqi`.
- * Each day is stamped at 00:07 UTC. Local midnight is 7–8 hours later, so a bound
- * there drops the first day's stamp and that day shows as insufficient.
- */
-function dailyAggregateQueryStartIso(localMidnight: Date): string {
-  return new Date(Date.UTC(localMidnight.getFullYear(), localMidnight.getMonth(), localMidnight.getDate())).toISOString();
-}
-
-/** Window the "This Month" chart draws: 30 local days ending yesterday. */
+/** Window the "This Month" chart draws: 30 Pacific days ending yesterday. */
 function rollingMonthChartBounds(): { startIso: string; endIso: string } {
-  const end = new Date();
-  end.setDate(end.getDate() - 1);
-  end.setHours(23, 59, 59, 999);
-  const start = new Date(end);
-  start.setDate(start.getDate() - 29);
-  start.setHours(0, 0, 0, 0);
-  return { startIso: dailyAggregateQueryStartIso(start), endIso: end.toISOString() };
+  const yesterday = pacificDayKeyFromOffset(1);
+  const startKey = addPacificDays(yesterday, -29) ?? yesterday;
+  const startBounds = pacificDayBoundsIso(startKey);
+  const endBounds = pacificDayBoundsIso(yesterday);
+  return {
+    startIso: startBounds?.startIso ?? new Date().toISOString(),
+    endIso: endBounds?.endIso ?? new Date().toISOString(),
+  };
 }
 
-/** Past-day scrub: average AQI across PurpleAir + Clarity readings at each timestamp. */
+/** Past-day scrub: AQI from mean valid PM2.5 across PurpleAir + Clarity at each timestamp. */
 function buildAverageAqiTimeseriesFromFeeds(
   purpleAir: PurpleAirRow[] | null | undefined,
   clarity: ClarityRow[] | null | undefined,
 ): Array<{ time: string; avgAqi: number }> {
-  const sums = new Map<string, { total: number; count: number }>();
+  const samples = new Map<string, number[]>();
   const addRow = (time: string | null | undefined, pm25: number | null | undefined) => {
-    if (!time || pm25 == null || !Number.isFinite(pm25)) return;
-    const aqi = pm25ToAqi(pm25);
-    if (aqi == null || !Number.isFinite(aqi)) return;
-    const curr = sums.get(time) ?? { total: 0, count: 0 };
-    curr.total += aqi;
-    curr.count += 1;
-    sums.set(time, curr);
+    if (!time || pm25 == null || !Number.isFinite(pm25) || pm25 < 0) return;
+    const curr = samples.get(time) ?? [];
+    curr.push(pm25);
+    samples.set(time, curr);
   };
   for (const row of purpleAir ?? []) addRow(row.time, row.pm25);
   for (const row of clarity ?? []) addRow(row.time, row.pm25);
-  return Array.from(sums.entries())
-    .map(([time, v]) => ({ time, avgAqi: v.count > 0 ? v.total / v.count : 0 }))
-    .filter((r) => Number.isFinite(new Date(r.time).getTime()))
+  return Array.from(samples.entries())
+    .map(([time, values]) => ({ time, avgAqi: meanPm25ToAqi(values) ?? 0 }))
+    .filter((r) => Number.isFinite(new Date(r.time).getTime()) && Number.isFinite(r.avgAqi))
     .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
 }
 
@@ -677,14 +671,23 @@ export function SsfAirQualityScreen({
 
   /** Month submenu labels from "This Month" back to FILTER_MIN_YEAR. */
   const monthOptions = useMemo(() => {
-    const now = new Date();
+    const nowParts = pacificParts(new Date());
     const out: string[] = ['This Month'];
     // From last month backwards to Jan 2019.
-    let d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    while (d.getFullYear() >= FILTER_MIN_YEAR) {
-      const yy = `${d.getFullYear()}`.slice(-2);
-      out.push(`${MONTH_LABELS[d.getMonth()]} '${yy}`);
-      d = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+    let year = nowParts.year;
+    let monthIndex = nowParts.month - 2;
+    if (monthIndex < 0) {
+      monthIndex = 11;
+      year -= 1;
+    }
+    while (year >= FILTER_MIN_YEAR) {
+      const yy = `${year}`.slice(-2);
+      out.push(`${MONTH_LABELS[monthIndex]} '${yy}`);
+      monthIndex -= 1;
+      if (monthIndex < 0) {
+        monthIndex = 11;
+        year -= 1;
+      }
     }
     return out;
   }, []);
@@ -915,18 +918,18 @@ export function SsfAirQualityScreen({
     setReadyDayLoad(null);
     setReadyMonthLoad(null);
     const monthStart = monthLabelToStartDate(picked);
-    const monthEnd = new Date(
-      monthStart.getFullYear(),
-      monthStart.getMonth() + 1,
-      0,
-      23,
-      59,
-      59,
-      999,
-    );
+    const monthStartKey = dateKeyLocal(monthStart);
+    const monthParts = pacificParts(monthStart);
+    const daysInSelectedMonth = pacificDaysInMonth(monthParts.year, monthParts.month);
+    const monthEndKey = addPacificDays(monthStartKey, daysInSelectedMonth - 1) ?? monthStartKey;
+    const monthStartBounds = pacificDayBoundsIso(monthStartKey);
+    const monthEndBounds = pacificDayBoundsIso(monthEndKey);
     const bounds = picked === 'This Month'
       ? rollingMonthChartBounds()
-      : { startIso: dailyAggregateQueryStartIso(monthStart), endIso: monthEnd.toISOString() };
+      : {
+          startIso: monthStartBounds?.startIso ?? monthStart.toISOString(),
+          endIso: monthEndBounds?.endIso ?? monthStart.toISOString(),
+        };
     const pending = new Set<MapLoadSource>(['purple-air', 'clarity', 'daily-aqi']);
     reportLoadSources(sourcesInOrder(pending));
     void (async () => {
@@ -1056,39 +1059,34 @@ export function SsfAirQualityScreen({
 
     if (timeFilterMode === 'Month') {
       if (selectedMonthLabel === 'This Month') {
-        const end = new Date();
-        end.setDate(end.getDate() - 1);
-        end.setHours(23, 59, 59, 999);
-        const start = new Date(end);
-        start.setDate(start.getDate() - 29);
-        start.setHours(0, 0, 0, 0);
-        const endMs = end.getTime();
-        const startMs = start.getTime();
-        const byDay = new Map<string, { sum: number; count: number; latest: string | null }>();
+        const yesterday = pacificDayKeyFromOffset(1);
+        const startKey = addPacificDays(yesterday, -29) ?? yesterday;
+        const startBounds = pacificDayBoundsIso(startKey);
+        const endBounds = pacificDayBoundsIso(yesterday);
+        const startMs = startBounds ? Date.parse(startBounds.startIso) : Number.NEGATIVE_INFINITY;
+        const endMs = endBounds ? Date.parse(endBounds.endIso) : Number.POSITIVE_INFINITY;
+        const byDay = new Map<string, { pm25: number[]; aqi: number[]; latest: string | null }>();
         for (const r of calendarRows) {
           const d = new Date(r.time);
           const ts = d.getTime();
           if (!Number.isFinite(ts) || ts < startMs || ts > endMs) continue;
           const key = dateKeyLocal(d);
-          const curr = byDay.get(key) ?? { sum: 0, count: 0, latest: null };
-          const rowAqi = resolveRowAqi(r);
-          if (rowAqi != null) {
-            curr.sum += rowAqi;
-            curr.count += 1;
-          }
+          const curr = byDay.get(key) ?? { pm25: [], aqi: [], latest: null };
+          if (r.pm25 != null && Number.isFinite(r.pm25) && r.pm25 >= 0) curr.pm25.push(r.pm25);
+          if (r.aqi != null && Number.isFinite(r.aqi)) curr.aqi.push(r.aqi);
           if (!curr.latest || ts > new Date(curr.latest).getTime()) curr.latest = r.time;
           byDay.set(key, curr);
         }
 
         const points = Array.from({ length: 30 }, (_, i) => {
-          const day = new Date(start);
-          day.setDate(start.getDate() + i);
-          const key = dateKeyLocal(day);
+          const key = addPacificDays(startKey, i) ?? startKey;
           const bucket = byDay.get(key);
+          const dayAqi = bucket ? dailyBucketAqi(bucket.pm25, bucket.aqi) : null;
+          const bounds = pacificDayBoundsIso(key);
           const normalized = i / 29;
           return {
-            time: day.toISOString(),
-            avgAqi: bucket && bucket.count > 0 ? bucket.sum / bucket.count : 0,
+            time: bounds?.startIso ?? new Date().toISOString(),
+            avgAqi: dayAqi ?? 0,
             // "This Month" should advance forward in time as position increases.
             position: normalized,
             selectableTime: bucket?.latest ?? null,
@@ -1097,7 +1095,7 @@ export function SsfAirQualityScreen({
 
         const findLatestDayIndex = (dayOfMonth: number): number => {
           for (let i = points.length - 1; i >= 0; i -= 1) {
-            if (new Date(points[i].time).getDate() === dayOfMonth) return i;
+            if (pacificParts(new Date(points[i].time)).day === dayOfMonth) return i;
           }
           return -1;
         };
@@ -1110,7 +1108,7 @@ export function SsfAirQualityScreen({
             : points.find((p) => dateKeyLocal(new Date(p.time)) === selectedDayKey)?.position ?? null;
         const buildTickLabel = (index: number, kind: 'first' | 'fifteenth') => {
           const d = new Date(points[index].time);
-          const abbr = monthAbbrForChart(d.getMonth(), language);
+          const abbr = monthAbbrForChart(pacificParts(d).month - 1, language);
           return kind === 'first' ? content.monthTickFirst(abbr) : content.monthTickFifteenth(abbr);
         };
         const ticks = [
@@ -1128,30 +1126,28 @@ export function SsfAirQualityScreen({
       }
 
       const target = monthLabelToStartDate(selectedMonthLabel);
-      const daysInMonth = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+      const targetParts = pacificParts(target);
+      const daysInMonth = pacificDaysInMonth(targetParts.year, targetParts.month);
       const rows = calendarRows.filter((r) => {
         const d = new Date(r.time);
         return Number.isFinite(d.getTime()) && monthKeyLocal(d) === monthKeyLocal(target);
       });
-      const byDay = new Map<number, { sum: number; count: number; latest: string | null }>();
+      const byDay = new Map<number, { pm25: number[]; aqi: number[]; latest: string | null }>();
       for (const r of rows) {
         const d = new Date(r.time);
         if (!Number.isFinite(d.getTime())) continue;
-        const day = d.getDate();
-        const curr = byDay.get(day) ?? { sum: 0, count: 0, latest: null };
-        const rowAqi = resolveRowAqi(r);
-        if (rowAqi != null) {
-          curr.sum += rowAqi;
-          curr.count += 1;
-        }
+        const day = pacificParts(d).day;
+        const curr = byDay.get(day) ?? { pm25: [], aqi: [], latest: null };
+        if (r.pm25 != null && Number.isFinite(r.pm25) && r.pm25 >= 0) curr.pm25.push(r.pm25);
+        if (r.aqi != null && Number.isFinite(r.aqi)) curr.aqi.push(r.aqi);
         if (!curr.latest || new Date(r.time).getTime() > new Date(curr.latest).getTime()) curr.latest = r.time;
         byDay.set(day, curr);
       }
       const points = Array.from({ length: daysInMonth }, (_, i) => {
         const day = i + 1;
         const bucket = byDay.get(day);
-        const avgAqi = bucket && bucket.count > 0 ? bucket.sum / bucket.count : 0;
-        const iso = new Date(target.getFullYear(), target.getMonth(), day).toISOString();
+        const avgAqi = bucket ? (dailyBucketAqi(bucket.pm25, bucket.aqi) ?? 0) : 0;
+        const iso = pacificDateFromYmd(targetParts.year, targetParts.month, day).toISOString();
         const normalized = daysInMonth <= 1 ? 0 : i / (daysInMonth - 1);
         return {
           time: iso,
@@ -1200,7 +1196,7 @@ export function SsfAirQualityScreen({
     const selectedDate = new Date(iso);
     if (!Number.isFinite(selectedDate.getTime())) return null;
     if (timeFilterMode === 'Day') {
-      return selectedDate.toLocaleTimeString(content.localeTag, { hour: 'numeric' });
+      return selectedDate.toLocaleTimeString(content.localeTag, { hour: 'numeric', timeZone: PACIFIC_TIME_ZONE });
     }
     return formatMapScrubMonthDate(selectedDate, language, content.localeTag);
   }, [content.localeTag, language, pendingNoDataBucketTime, selectedTimeIsoForUi, timeFilterMode]);

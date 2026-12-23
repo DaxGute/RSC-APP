@@ -17,6 +17,7 @@
       }
     },
     "production": {
+      "autoIncrement": true,
       "environment": "production",
       "env": {
         "RSC_PRODUCTION_BUILD": "1"

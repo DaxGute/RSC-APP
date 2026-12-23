@@ -10,6 +10,7 @@ import {
   formatAqiIndexRange,
   pm25CategoryBinIndex,
 } from '../shell/airQualityBreakpoints';
+import { dateKeyFromIsoPacific } from '../shell/pacificTime';
 
 /** Shared visual tokens for the Education tab tutorial flow. */
 export const educationTheme = {
@@ -84,8 +85,8 @@ export function annualMeanPm25FromDailyRows(
   for (const row of rows) {
     const pm25 = Number(row.pm25);
     if (row.time == null || !Number.isFinite(pm25) || pm25 < 0) continue;
-    const day = row.time.slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    const day = dateKeyFromIsoPacific(row.time);
+    if (!day) continue;
     const current = byDay.get(day) ?? { total: 0, count: 0 };
     current.total += pm25;
     current.count += 1;

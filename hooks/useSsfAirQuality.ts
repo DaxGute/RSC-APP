@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ClarityRow, CurrentKrigingRow, DailySensorAqiRow, PurpleAirRow } from '../lib/shell/supabase';
-import { pm25ToAqi } from '../lib/shell/airQualityBreakpoints';
+import { meanPm25ToAqi } from '../lib/shell/airQualityBreakpoints';
 import {
   fetchDistinctPipelineTimes,
   fetchDailySensorAqiBetweenRecordedTimes,
@@ -35,7 +35,7 @@ const HISTORICAL_KRIGING_GRID_STEPS = HEATMAP_GRID_STEPS;
 
 /**
  * Sensor query window for the Today scrubber.
- * Starts at the first local hour (plus skew buffer) so that hour's `:00` stamp is included.
+ * Starts at the first Pacific hour (plus skew buffer) so that hour's `:00` stamp is included.
  */
 function rollingRecordedTimeBounds(nowMs = Date.now()): { fromIso: string; toIso: string } {
   return {
@@ -190,32 +190,29 @@ function mergeTimesAsc(prev: string[], additions: readonly string[]): string[] {
   return Array.from(s).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
 }
 
-/** Per-timestamp mean AQI across all sensors (graph tab timeseries). */
+/** Per-timestamp AQI from mean valid PM2.5 across all sensors (graph tab timeseries). */
 function buildAverageAqiTimeseries(
   purple: PurpleAirRow[] | null,
   clarity: ClarityRow[] | null,
 ): Array<{ time: string; avgAqi: number }> {
-  const sums = new Map<string, { total: number; count: number }>();
+  const samples = new Map<string, number[]>();
   const addRow = (time: string | null | undefined, pm25: number | null | undefined) => {
-    if (!time || pm25 == null || !Number.isFinite(pm25)) return;
-    const aqi = pm25ToAqi(pm25);
-    if (aqi == null || !Number.isFinite(aqi)) return;
-    const curr = sums.get(time) ?? { total: 0, count: 0 };
-    curr.total += aqi;
-    curr.count += 1;
-    sums.set(time, curr);
+    if (!time || pm25 == null || !Number.isFinite(pm25) || pm25 < 0) return;
+    const curr = samples.get(time) ?? [];
+    curr.push(pm25);
+    samples.set(time, curr);
   };
   for (const row of purple ?? []) addRow(row.time, row.pm25);
   for (const row of clarity ?? []) addRow(row.time, row.pm25);
-  return Array.from(sums.entries())
-    .map(([time, v]) => ({ time, avgAqi: v.count > 0 ? v.total / v.count : 0 }))
-    .filter((r) => Number.isFinite(new Date(r.time).getTime()))
+  return Array.from(samples.entries())
+    .map(([time, values]) => ({ time, avgAqi: meanPm25ToAqi(values) ?? 0 }))
+    .filter((r) => Number.isFinite(new Date(r.time).getTime()) && Number.isFinite(r.avgAqi))
     .sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
 }
 
 /**
  * Drop timeline slots outside the Today scrubber.
- * The floor is the first local hour, so the hourly stamp a few seconds after that hour is kept.
+ * The floor is the first Pacific hour, so the hourly stamp a few seconds after that hour is kept.
  * `preserveIso` keeps a calendar-picked timestamp visible even when it falls outside the window.
  */
 function trimTimesToRollingDay(timesAsc: string[], preserveIso?: string | null): string[] {
@@ -532,9 +529,7 @@ export function useSsfAirQuality(): SsfAirQualityState & {
   /** Mean AQI at the live-end sensor set (panel headline when viewing live). */
   const liveAverageAqi = useMemo(() => {
     if (sensors.length === 0) return null;
-    const avgPm = sensors.reduce((acc, s) => acc + s.pm25, 0) / sensors.length;
-    if (!Number.isFinite(avgPm)) return null;
-    return pm25ToAqi(avgPm);
+    return meanPm25ToAqi(sensors.map((s) => s.pm25));
   }, [sensors]);
   const averageAqiTimeseries = useMemo(
     () => buildAverageAqiTimeseries(purpleAir, clarity),

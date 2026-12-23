@@ -89,6 +89,26 @@ const PM25_AQI_BREAKPOINTS: readonly [number, number, number, number][] = [
   [325.5, 500.4, 401, 500],
 ];
 
+/** Mean of valid PM2.5 samples; skips missing, non-finite, and negative values. */
+export function meanValidPm25(values: Array<number | null | undefined>): number | null {
+  let total = 0;
+  let count = 0;
+  for (const value of values) {
+    if (value == null) continue;
+    const raw = Number(value);
+    if (!Number.isFinite(raw) || raw < 0) continue;
+    total += raw;
+    count += 1;
+  }
+  return count > 0 ? total / count : null;
+}
+
+/** Average valid PM2.5 first, then convert the mean to EPA AQI. */
+export function meanPm25ToAqi(values: Array<number | null | undefined>): number | null {
+  const mean = meanValidPm25(values);
+  return mean == null ? null : pm25ToAqi(mean);
+}
+
 /** EPA piecewise-linear AQI from PM2.5 (µg/m³); null when input is missing or out of range. */
 export function pm25ToAqi(pm25UgM3: number | null | undefined): number | null {
   if (pm25UgM3 == null) return null;
