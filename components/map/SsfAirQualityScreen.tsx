@@ -246,9 +246,6 @@ export type SsfAirQualityScreenProps = {
   timelineLoading: boolean;
   insufficientData: boolean;
   averageAqiTimeseries: Array<{ time: string; avgAqi: number }>;
-  modelProjectionOpen: boolean;
-  /** Opens the experimental forecast once the map is on live Today. */
-  onModelProjectionOpenChange: (open: boolean) => void;
   /** True once the load splash is fully opaque and visual commits are allowed. */
   loadCoverOpaque: boolean;
   /** Names the in-flight day/month fetch on the load splash. Empty clears it. */
@@ -291,8 +288,6 @@ export function SsfAirQualityScreen({
   timelineLoading,
   insufficientData,
   averageAqiTimeseries,
-  modelProjectionOpen,
-  onModelProjectionOpenChange,
   loadCoverOpaque,
   onLocalLoadSources,
   onIngestSensorReadings,
@@ -852,51 +847,6 @@ export function SsfAirQualityScreen({
     timeFilterMode,
   ]);
 
-  const [modelProjectionPending, setModelProjectionPending] = useState(false);
-
-  /** Forecast uses the live Today surface. Return there first when another day is showing. */
-  const handleModelingPress = useCallback(() => {
-    if (
-      timeFilterMode === 'Day' &&
-      selectedDayLabel === 'Today' &&
-      viewingLive &&
-      !timelineLoading &&
-      !loading &&
-      kriging.length > 0
-    ) {
-      onModelProjectionOpenChange(true);
-      return;
-    }
-    setModelProjectionPending(true);
-    selectDayLabel('Today');
-  }, [
-    kriging.length,
-    loading,
-    onModelProjectionOpenChange,
-    selectDayLabel,
-    selectedDayLabel,
-    timeFilterMode,
-    timelineLoading,
-    viewingLive,
-  ]);
-
-  useEffect(() => {
-    if (!modelProjectionPending) return;
-    if (timeFilterMode !== 'Day' || selectedDayLabel !== 'Today') return;
-    if (!viewingLive || timelineLoading || loading || kriging.length === 0) return;
-    setModelProjectionPending(false);
-    onModelProjectionOpenChange(true);
-  }, [
-    kriging.length,
-    loading,
-    modelProjectionPending,
-    onModelProjectionOpenChange,
-    selectedDayLabel,
-    timeFilterMode,
-    timelineLoading,
-    viewingLive,
-  ]);
-
   /** Loads one calendar month: daily rows and every sensor reading in that window. */
   const selectMonthLabel = useCallback((picked: string) => {
     if (timeFilterMode === 'Month' && picked === selectedMonthLabel && readyMonthLoad == null) return;
@@ -1188,18 +1138,25 @@ export function SsfAirQualityScreen({
     language,
   ]);
 
+  const formatScrubMarkerLabel = useCallback(
+    (iso: string) => {
+      const selectedDate = new Date(iso);
+      if (!Number.isFinite(selectedDate.getTime())) return null;
+      if (timeFilterMode === 'Day') {
+        return selectedDate.toLocaleTimeString(content.localeTag, { hour: 'numeric', timeZone: PACIFIC_TIME_ZONE });
+      }
+      return formatMapScrubMonthDate(selectedDate, language, content.localeTag);
+    },
+    [content.localeTag, language, timeFilterMode],
+  );
+
   const scrubMarkerLabel = useMemo(() => {
     // Prefer the no-data bucket while one is pinned so the marker reflects
     // exactly where the user landed.
     const iso = pendingNoDataBucketTime ?? selectedTimeIsoForUi;
     if (!iso) return null;
-    const selectedDate = new Date(iso);
-    if (!Number.isFinite(selectedDate.getTime())) return null;
-    if (timeFilterMode === 'Day') {
-      return selectedDate.toLocaleTimeString(content.localeTag, { hour: 'numeric', timeZone: PACIFIC_TIME_ZONE });
-    }
-    return formatMapScrubMonthDate(selectedDate, language, content.localeTag);
-  }, [content.localeTag, language, pendingNoDataBucketTime, selectedTimeIsoForUi, timeFilterMode]);
+    return formatScrubMarkerLabel(iso);
+  }, [formatScrubMarkerLabel, pendingNoDataBucketTime, selectedTimeIsoForUi]);
 
   /** Scrub marker position: pinned no-data bucket wins over chart selectedPosition. */
   const effectiveSelectedPosition = useMemo(() => {
@@ -1299,13 +1256,12 @@ export function SsfAirQualityScreen({
   }, [coverReleaseTick, reportLoadSources]);
 
   /**
-   * Bridge TimeRangeModule scrub → useSsfAirQuality timeline.
-   * Preview: only updates index when recordedTime is already in timelineTimesAsc.
-   * Commit (or Month / past-day): calls onSelectRecordedTime. No-data buckets
-   * set pendingNoDataBucketTime without moving global timeline.
+   * Bridge TimeRangeModule release → useSsfAirQuality timeline.
+   * Map data updates only after the finger lifts. No-data buckets set
+   * pendingNoDataBucketTime without moving the global timeline.
    */
   const applyScrubRecordedTime = useCallback(
-    (recordedTime: string, { isCommit }: { isCommit: boolean }) => {
+    (recordedTime: string) => {
       // Bucket with selectableTime == null: show empty map overlay, do not call onSelectRecordedTime.
       const noDataBucket = chartData.points.find(
         (p) => p.time === recordedTime && p.selectableTime == null,
@@ -1324,16 +1280,13 @@ export function SsfAirQualityScreen({
         if (sourceIndex !== timelineIndex) onTimelineIndexChange(sourceIndex);
         return;
       }
-      const dayPastMode = timeFilterMode === 'Day' && selectedDayLabel !== 'Today';
-      if (isCommit || timeFilterMode === 'Month' || dayPastMode) onSelectRecordedTime(recordedTime);
+      onSelectRecordedTime(recordedTime);
     },
     [
       chartData.points,
       onSelectRecordedTime,
       onTimelineIndexChange,
       pendingNoDataBucketTime,
-      selectedDayLabel,
-      timeFilterMode,
       timelineIndex,
       timelineTimesAsc,
     ],
@@ -1345,7 +1298,6 @@ export function SsfAirQualityScreen({
       <View style={styles.screenContent}>
         <View style={styles.main}>
           <View style={styles.mapCol}>
-            {!modelProjectionOpen ? (
             <SsfMap
               ref={mapRef}
               sensors={mapSensors}
@@ -1425,13 +1377,9 @@ export function SsfAirQualityScreen({
               }
               onSelectCoordinate={onSelectCoordinate}
             />
-            ) : (
-              <View style={styles.mapColPlaceholder} />
-            )}
-            {!modelProjectionOpen && !isSelectingAlertLocation ? (
+            {!isSelectingAlertLocation ? (
               <MapScaleActions
                 onNotificationPress={focusNotificationLocation}
-                onModelingPress={handleModelingPress}
                 onZoomIn={() => mapRef.current?.zoomIn()}
                 onZoomOut={() => mapRef.current?.zoomOut()}
                 canZoomIn={mapZoomState.canZoomIn}
@@ -1504,6 +1452,7 @@ export function SsfAirQualityScreen({
               selectedPosition={effectiveSelectedPosition}
               ticks={chartData.ticks}
               markerLabel={scrubMarkerLabel}
+              formatMarkerLabel={formatScrubMarkerLabel}
               scrubHintLabel={content.timelineDragHint}
               topLabel={
                 timeFilterMode === 'Month'
@@ -1515,12 +1464,7 @@ export function SsfAirQualityScreen({
                     : null
               }
               graphOnly
-              onPreviewTime={(recordedTime) => {
-                applyScrubRecordedTime(recordedTime, { isCommit: false });
-              }}
-              onCommitTime={(recordedTime) => {
-                applyScrubRecordedTime(recordedTime, { isCommit: true });
-              }}
+              onCommitTime={applyScrubRecordedTime}
             />
           </View>
         </View>
@@ -1546,7 +1490,6 @@ const styles = StyleSheet.create({
   screenContent: { flex: 1, position: 'relative' },
   main: { flex: 1, minHeight: 0 },
   mapCol: { flex: 1, minHeight: 0, zIndex: 0 },
-  mapColPlaceholder: { flex: 1, minHeight: 0, backgroundColor: '#dbeafe' },
   alertSelectionTopDim: {
     position: 'absolute',
     top: 0,

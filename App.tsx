@@ -17,9 +17,7 @@ import { GlobalLanguageSwitch } from './components/shell/GlobalLanguageSwitch';
 import { InitialLoadSplash } from './components/shell/InitialLoadSplash';
 import { useMapLoadCover } from './components/shell/useMapLoadCover';
 import { type MapLoadSource } from './lib/shell/mapLoadActivity';
-import { ModelProjectionMap } from './components/map/projection/ModelProjectionMap';
 import { SsfAirQualityScreen } from './components/map/SsfAirQualityScreen';
-import { regionFromSensorData } from './lib/map/mapRegionFromData';
 import { LanguageProvider, useAppLanguage } from './contexts/LanguageProvider';
 import { useAqiNotificationOpen } from './hooks/useAqiNotificationOpen';
 import { useSsfAirQuality } from './hooks/useSsfAirQuality';
@@ -128,25 +126,10 @@ function AppContent() {
     onSplashFullyShown();
     hideNativeSplash();
   }, [hideNativeSplash, onSplashFullyShown]);
-  const [modelProjectionOpen, setModelProjectionOpen] = useState(false);
-  const handleModelProjectionOpenChange = useCallback((open: boolean) => {
-    setModelProjectionOpen(open);
-  }, []);
-  const mapRegion = useMemo(
-    () => regionFromSensorData(presented.sensors, presented.kriging),
-    [presented.kriging, presented.sensors],
-  );
-
-  // Full-screen projection map is map-tab UI; close it when leaving that context.
-  useEffect(() => {
-    setModelProjectionOpen(false);
-  }, [activeTab]);
-
-  // A tapped alert opens the map even if another tab or the projection overlay was showing.
+  // A tapped alert opens the map even if another tab was showing.
   useEffect(() => {
     if (notificationOpen == null) return;
     setActiveTab('map');
-    setModelProjectionOpen(false);
   }, [notificationOpen]);
 
   // If the map overlay never appears, still release the native splash after first paint.
@@ -178,8 +161,6 @@ function AppContent() {
             timelineLoading={presented.timelineLoading}
             insufficientData={presented.insufficientData}
             averageAqiTimeseries={presented.averageAqiTimeseries}
-            modelProjectionOpen={modelProjectionOpen}
-            onModelProjectionOpenChange={handleModelProjectionOpenChange}
             loadCoverOpaque={loadCoverOpaque}
             onLocalLoadSources={onLocalLoadSources}
             onIngestSensorReadings={ingestSensorReadings}
@@ -207,17 +188,6 @@ function AppContent() {
           <EducationHubScreen />
         </View>
       </View>
-      {modelProjectionOpen ? (
-        <ModelProjectionMap
-          visible={modelProjectionOpen}
-          onClose={() => setModelProjectionOpen(false)}
-          mapKriging={presented.kriging}
-          mapSensors={presented.sensors}
-          mapRegion={mapRegion}
-          timelineTimesAsc={presented.timelineTimesAsc}
-          viewingLive={presented.viewingLive}
-        />
-      ) : null}
       <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         <Pressable
           onPress={() => setActiveTab('map')}

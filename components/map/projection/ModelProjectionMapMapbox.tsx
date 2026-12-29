@@ -1,5 +1,5 @@
 /**
- * Full-screen modal opened from the map tab Model button (App.tsx).
+ * Full-screen analog PM2.5 projection overlay.
  * Analog PM2.5 projection + forecast wind over live kriging; freezes base snapshot on open.
  */
 import { Ionicons } from '@expo/vector-icons';
@@ -83,7 +83,7 @@ const ROOT_TAB_BAR_TOP_RADIUS = 16;
 /** Below the root tab bar (200). The language pill is a later root sibling and paints above this overlay. */
 const MODEL_PROJECTION_OVERLAY_Z_INDEX = 150;
 
-/** Wired from App.tsx when the map tab Model button opens the projection overlay. */
+/** Props for the full-screen analog PM2.5 projection overlay. */
 export type ModelProjectionMapProps = {
   visible: boolean;
   onClose: () => void;

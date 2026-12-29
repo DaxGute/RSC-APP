@@ -1,9 +1,10 @@
 /**
  * Bottom scrub chart on the map tab (graphOnly mode: no card chrome).
- * Emits bucket `time` on scrub; parent prefers `selectableTime` when present for fetches.
+ * Marker follows the finger locally; bucket `time` is emitted on release so the map
+ * does not rebuild on every hour/day while dragging. Parent prefers `selectableTime`.
  * EPA-colored line segments use clip paths; marker splits "past" vs "future" styling.
  */
-import { useMemo, useId, useRef, useState } from 'react';
+import { useEffect, useMemo, useId, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutChangeEvent,
@@ -21,7 +22,7 @@ export type TimeRangePoint = {
   avgAqi: number;
   /** Normalized position along scrub axis [0..1]. */
   position: number;
-  /** Time to load for preview/commit; can be null for missing-data buckets. */
+  /** Time to load on release; can be null for missing-data buckets. */
   selectableTime?: string | null;
 };
 
@@ -38,7 +39,6 @@ type TimeRangeModuleProps = {
   loading?: boolean;
   selectedPosition?: number | null;
   onCommitTime: (timeIso: string) => void;
-  onPreviewTime?: (timeIso: string) => void;
   ticks?: TimeRangeTick[];
   compact?: boolean;
   graphOnly?: boolean;
@@ -46,6 +46,8 @@ type TimeRangeModuleProps = {
   orientation?: 'horizontal' | 'vertical';
   topLabel?: string | null;
   markerLabel?: string | null;
+  /** Formats the live drag label from the nearest bucket time. Falls back to `markerLabel`. */
+  formatMarkerLabel?: (timeIso: string) => string | null;
   /** Shown above the marker until the user scrubs the timeline for the first time. */
   scrubHintLabel?: string | null;
   /** Fires when the user begins a scrub gesture (e.g. to dismiss an overlay menu). */
@@ -148,14 +150,13 @@ function desaturateHex(hex: string, amount01: number): string {
   return `rgb(${nr},${ng},${nb})`;
 }
 
-/** Bottom scrub chart with pan-to-preview/commit; supports horizontal (map tab) and vertical layouts. */
+/** Bottom scrub chart; marker tracks the finger and the selected time commits on release. */
 export function TimeRangeModule({
   points,
   active,
   loading = false,
   selectedPosition = null,
   onCommitTime,
-  onPreviewTime,
   ticks = [],
   compact = false,
   graphOnly = false,
@@ -163,6 +164,7 @@ export function TimeRangeModule({
   orientation = 'horizontal',
   topLabel = 'now',
   markerLabel = null,
+  formatMarkerLabel,
   scrubHintLabel = null,
   onScrubBegin,
 }: TimeRangeModuleProps) {
@@ -170,9 +172,13 @@ export function TimeRangeModule({
   const [layoutW, setLayoutW] = useState(0);
   const [layoutH, setLayoutH] = useState(0);
   const [dragX, setDragX] = useState<number | null>(null);
+  /** After release, keep the snapped marker until parent `selectedPosition` catches up. */
+  const [heldSnapMain, setHeldSnapMain] = useState<number | null>(null);
+  const [heldSnapTime, setHeldSnapTime] = useState<string | null>(null);
   const [showScrubHint, setShowScrubHint] = useState(true);
   const dragXRef = useRef<number | null>(null);
-  const lastPreviewTimeRef = useRef<string | null>(null);
+  const selectedMainRef = useRef<number | null>(null);
+  const selectedMainAtCommitRef = useRef<number | null>(null);
 
   const dismissScrubHint = () => setShowScrubHint(false);
 
@@ -230,6 +236,21 @@ export function TimeRangeModule({
     const x = CHART_PADDING_X + Math.max(1, layoutW - CHART_PADDING_X * 2) * frac;
     return { x, y: null as number | null };
   }, [layoutH, layoutW, orientation, selectedPosition]);
+
+  const selectedMain = orientation === 'vertical' ? selectedPos?.y ?? null : selectedPos?.x ?? null;
+  selectedMainRef.current = selectedMain;
+
+  useEffect(() => {
+    if (dragX != null || heldSnapMain == null || selectedMain == null) return;
+    const matched = Math.abs(selectedMain - heldSnapMain) < 1;
+    const parentMoved =
+      selectedMainAtCommitRef.current != null &&
+      Math.abs(selectedMain - selectedMainAtCommitRef.current) > 0.5;
+    if (!matched && !parentMoved) return;
+    setHeldSnapMain(null);
+    setHeldSnapTime(null);
+    selectedMainAtCommitRef.current = null;
+  }, [dragX, heldSnapMain, selectedMain]);
 
   const linePathD = useMemo(() => {
     const pts = normalized.values;
@@ -304,14 +325,10 @@ export function TimeRangeModule({
             ),
           );
           dragXRef.current = main;
+          setHeldSnapMain(null);
+          setHeldSnapTime(null);
+          selectedMainAtCommitRef.current = null;
           setDragX(main);
-          const nearest = nearestPointForMain(main);
-          // Prefer reading timestamp for fetch; fall back to bucket time so empty slots stay scrubbable.
-          const targetTime = nearest?.selectableTime ?? nearest?.time ?? null;
-          if (targetTime && targetTime !== lastPreviewTimeRef.current) {
-            lastPreviewTimeRef.current = targetTime;
-            onPreviewTime?.(targetTime);
-          }
         },
         onPanResponderMove: (e) => {
           const mainRaw = orientation === 'vertical' ? e.nativeEvent.locationY : e.nativeEvent.locationX;
@@ -326,12 +343,6 @@ export function TimeRangeModule({
           );
           dragXRef.current = main;
           setDragX(main);
-          const nearest = nearestPointForMain(main);
-          const targetTime = nearest?.selectableTime ?? nearest?.time ?? null;
-          if (targetTime && targetTime !== lastPreviewTimeRef.current) {
-            lastPreviewTimeRef.current = targetTime;
-            onPreviewTime?.(targetTime);
-          }
         },
         onPanResponderRelease: () => {
           if (!active || dragXRef.current == null) {
@@ -339,17 +350,28 @@ export function TimeRangeModule({
             return;
           }
           const nearest = nearestPointForMain(dragXRef.current);
-          // Commit uses same time resolution as preview (selectableTime ?? bucket time).
+          // Prefer reading timestamp for the map; fall back to bucket time so empty slots stay scrubbable.
           const targetTime = nearest?.selectableTime ?? nearest?.time ?? null;
+          const snapMain =
+            nearest == null
+              ? dragXRef.current
+              : orientation === 'vertical'
+                ? nearest.y
+                : nearest.x;
+          selectedMainAtCommitRef.current = selectedMainRef.current;
           if (targetTime) onCommitTime(targetTime);
           dragXRef.current = null;
           setDragX(null);
-          lastPreviewTimeRef.current = null;
+          // Hold the snapped bucket so the line does not flash back to the old selection.
+          setHeldSnapMain(snapMain);
+          setHeldSnapTime(targetTime);
         },
         onPanResponderTerminate: () => {
           dragXRef.current = null;
           setDragX(null);
-          lastPreviewTimeRef.current = null;
+          setHeldSnapMain(null);
+          setHeldSnapTime(null);
+          selectedMainAtCommitRef.current = null;
         },
       }),
     [
@@ -358,13 +380,21 @@ export function TimeRangeModule({
       layoutW,
       normalized.values,
       onCommitTime,
-      onPreviewTime,
       onScrubBegin,
       orientation,
     ],
   );
 
-  const markerMain = dragX ?? (orientation === 'vertical' ? selectedPos?.y : selectedPos?.x);
+  const markerMain = dragX ?? heldSnapMain ?? selectedMain;
+  const dragPreviewTime = (() => {
+    if (dragX == null) return heldSnapTime;
+    const nearest = nearestPointForMain(dragX);
+    return nearest?.selectableTime ?? nearest?.time ?? null;
+  })();
+  const displayedMarkerLabel =
+    dragPreviewTime != null && formatMarkerLabel
+      ? (formatMarkerLabel(dragPreviewTime) ?? markerLabel)
+      : markerLabel;
   const markerLabelWidth = 88;
   const markerLabelLeft =
     markerMain == null ? 0 : clamp(markerMain - markerLabelWidth / 2, 0, Math.max(0, layoutW - markerLabelWidth));
@@ -373,7 +403,7 @@ export function TimeRangeModule({
       ? 0
       : clamp(markerMain - SCRUB_HINT_LABEL_WIDTH / 2, 0, Math.max(0, layoutW - SCRUB_HINT_LABEL_WIDTH));
   const showScrubHintAboveMarker =
-    showScrubHint && scrubHintLabel != null && markerMain != null && markerLabel != null;
+    showScrubHint && scrubHintLabel != null && markerMain != null && displayedMarkerLabel != null;
 
   const onLayout = (e: LayoutChangeEvent) => {
     const w = chartLength ?? e.nativeEvent.layout.width;
@@ -446,7 +476,7 @@ export function TimeRangeModule({
             {scrubHintLabel}
           </Text>
         ) : null}
-        {markerMain != null && markerLabel ? (
+        {markerMain != null && displayedMarkerLabel ? (
           <Text
             style={[
               styles.markerLabel,
@@ -458,7 +488,7 @@ export function TimeRangeModule({
             ]}
             numberOfLines={1}
           >
-            {markerLabel}
+            {displayedMarkerLabel}
           </Text>
         ) : null}
         {marks.map((tick) => {
